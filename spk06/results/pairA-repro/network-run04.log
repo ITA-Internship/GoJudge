@@ -1,0 +1,11 @@
+{"Time":"2026-11-29T10:07:46.374921947Z","Action":"start"}
+{"Time":"2026-11-29T10:07:46.382117583Z","Action":"run","Test":"TestNetworkEgress"}
+{"Time":"2026-11-29T10:07:46.3822239Z","Action":"output","Test":"TestNetworkEgress","Output":"=== RUN   TestNetworkEgress\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:07:46.397366024Z","Action":"output","Test":"TestNetworkEgress","Output":"    netdial_test.go:28: outbound TCP to 1.1.1.1:443 succeeded in 15ms (remote 1.1.1.1:443)\n","OutputType":"error"}
+{"Time":"2026-11-29T10:07:46.425204154Z","Action":"output","Test":"TestNetworkEgress","Output":"    netdial_test.go:28: outbound TCP to 8.8.8.8:53 succeeded in 28ms (remote 8.8.8.8:53)\n","OutputType":"error"}
+{"Time":"2026-11-29T10:07:46.445220164Z","Action":"output","Test":"TestNetworkEgress","Output":"    netdial_test.go:28: outbound TCP to google.com:443 succeeded in 20ms (remote 142.250.130.101:443)\n","OutputType":"error"}
+{"Time":"2026-11-29T10:07:46.445572908Z","Action":"output","Test":"TestNetworkEgress","Output":"    netdial_test.go:28: outbound TCP to 10.43.0.1:443 succeeded in 0s (remote 10.43.0.1:443)\n","OutputType":"error"}
+{"Time":"2026-11-29T10:07:46.445605862Z","Action":"output","Test":"TestNetworkEgress","Output":"--- FAIL: TestNetworkEgress (0.06s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:07:46.44561462Z","Action":"fail","Test":"TestNetworkEgress","Elapsed":0.06}
+{"Time":"2026-11-29T10:07:46.445625902Z","Action":"output","Output":"FAIL\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:07:46.446065539Z","Action":"fail","Elapsed":0.071}

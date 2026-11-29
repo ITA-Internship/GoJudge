@@ -1,0 +1,161 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  creationTimestamp: "2026-11-29T10:08:56Z"
+  generateName: spk06-memory-8tdzk-
+  generation: 1
+  labels:
+    app: spk06
+    area: memory
+    batch.kubernetes.io/controller-uid: 6ce25fe9-907a-4796-b233-2db718955565
+    batch.kubernetes.io/job-name: spk06-memory-8tdzk
+    controller-uid: 6ce25fe9-907a-4796-b233-2db718955565
+    job-name: spk06-memory-8tdzk
+  name: spk06-memory-8tdzk-99ltv
+  namespace: spk06
+  ownerReferences:
+  - apiVersion: batch/v1
+    blockOwnerDeletion: true
+    controller: true
+    kind: Job
+    name: spk06-memory-8tdzk
+    uid: 6ce25fe9-907a-4796-b233-2db718955565
+  resourceVersion: "766"
+  uid: 827b9d7d-e701-4c82-8d18-92b8a2ee0f20
+spec:
+  automountServiceAccountToken: false
+  containers:
+  - command:
+    - /usr/local/bin/test2json
+    - -t
+    - /usr/local/bin/trusted.test
+    - -test.v=test2json
+    - -test.run
+    - ^TestMemoryExhaustion$
+    env:
+    - name: HOME
+      value: /tmp
+    image: gojudge-spk06:dev
+    imagePullPolicy: Never
+    name: judge
+    resources:
+      limits:
+        cpu: "1"
+        memory: 512Mi
+      requests:
+        cpu: 250m
+        memory: 512Mi
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+      readOnlyRootFilesystem: true
+    terminationMessagePath: /dev/termination-log
+    terminationMessagePolicy: File
+    volumeMounts:
+    - mountPath: /tmp
+      name: tmp
+  dnsPolicy: ClusterFirst
+  enableServiceLinks: true
+  nodeName: k3d-spk06-server-0
+  preemptionPolicy: PreemptLowerPriority
+  priority: 0
+  restartPolicy: Never
+  schedulerName: default-scheduler
+  securityContext:
+    runAsGroup: 65532
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  serviceAccount: default
+  serviceAccountName: default
+  terminationGracePeriodSeconds: 1
+  tolerations:
+  - effect: NoExecute
+    key: node.kubernetes.io/not-ready
+    operator: Exists
+    tolerationSeconds: 300
+  - effect: NoExecute
+    key: node.kubernetes.io/unreachable
+    operator: Exists
+    tolerationSeconds: 300
+  volumes:
+  - emptyDir:
+      sizeLimit: 256Mi
+    name: tmp
+status:
+  conditions:
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-29T10:09:00Z"
+    observedGeneration: 1
+    status: "False"
+    type: PodReadyToStartContainers
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-29T10:08:56Z"
+    observedGeneration: 1
+    status: "True"
+    type: Initialized
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-29T10:08:59Z"
+    observedGeneration: 1
+    reason: PodFailed
+    status: "False"
+    type: Ready
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-29T10:08:59Z"
+    observedGeneration: 1
+    reason: PodFailed
+    status: "False"
+    type: ContainersReady
+  - lastProbeTime: null
+    lastTransitionTime: "2026-11-29T10:08:56Z"
+    observedGeneration: 1
+    status: "True"
+    type: PodScheduled
+  containerStatuses:
+  - allocatedResources:
+      cpu: 250m
+      memory: 512Mi
+    containerID: containerd://4aeb0be0fda1a8d8f313495b3ee396f2678c5dbfd4fb6a682bbc0ad0bec29cb4
+    image: docker.io/library/gojudge-spk06:dev
+    imageID: sha256:f7acbecfbeb0a15d31d1b5bbc981f582f9409654462b8666205ee4858549e6e4
+    lastState: {}
+    name: judge
+    ready: false
+    resources:
+      limits:
+        cpu: "1"
+        memory: 512Mi
+      requests:
+        cpu: 250m
+        memory: 512Mi
+    restartCount: 0
+    started: false
+    state:
+      terminated:
+        containerID: containerd://4aeb0be0fda1a8d8f313495b3ee396f2678c5dbfd4fb6a682bbc0ad0bec29cb4
+        exitCode: 137
+        finishedAt: "2026-11-29T10:08:58Z"
+        reason: OOMKilled
+        startedAt: "2026-11-29T10:08:57Z"
+    user:
+      linux:
+        gid: 65532
+        supplementalGroups:
+        - 65532
+        uid: 65532
+    volumeMounts:
+    - mountPath: /tmp
+      name: tmp
+  hostIP: 172.22.0.3
+  hostIPs:
+  - ip: 172.22.0.3
+  observedGeneration: 1
+  phase: Failed
+  podIP: 10.42.0.15
+  podIPs:
+  - ip: 10.42.0.15
+  qosClass: Burstable
+  startTime: "2026-11-29T10:08:56Z"

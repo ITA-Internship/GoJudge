@@ -1,0 +1,19 @@
+{"Time":"2026-11-29T10:08:02.402955342Z","Action":"start"}
+{"Time":"2026-11-29T10:08:02.406024123Z","Action":"run","Test":"TestCPUBurn"}
+{"Time":"2026-11-29T10:08:02.406122465Z","Action":"output","Test":"TestCPUBurn","Output":"=== RUN   TestCPUBurn\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:08:02.406161902Z","Action":"output","Test":"TestCPUBurn","Output":"    cpu_test.go:65: cpu.max: 100000 100000\n"}
+{"Time":"2026-11-29T10:08:07.413541952Z","Action":"output","Test":"TestCPUBurn","Output":"    cpu_test.go:44: workers=12 wall=5.007s cpu=5.049s used_cores=1.01 limit_cores=1.00\n"}
+{"Time":"2026-11-29T10:08:07.41372711Z","Action":"output","Test":"TestCPUBurn","Output":"    cpu_test.go:85: /sys/fs/cgroup/cpu.stat:\n"}
+{"Time":"2026-11-29T10:08:07.413764573Z","Action":"output","Test":"TestCPUBurn","Output":"        usage_usec 5102527\n"}
+{"Time":"2026-11-29T10:08:07.413770845Z","Action":"output","Test":"TestCPUBurn","Output":"        user_usec 4965347\n"}
+{"Time":"2026-11-29T10:08:07.413773971Z","Action":"output","Test":"TestCPUBurn","Output":"        system_usec 137180\n"}
+{"Time":"2026-11-29T10:08:07.413776737Z","Action":"output","Test":"TestCPUBurn","Output":"        nice_usec 0\n"}
+{"Time":"2026-11-29T10:08:07.413779131Z","Action":"output","Test":"TestCPUBurn","Output":"        nr_periods 51\n"}
+{"Time":"2026-11-29T10:08:07.413781536Z","Action":"output","Test":"TestCPUBurn","Output":"        nr_throttled 50\n"}
+{"Time":"2026-11-29T10:08:07.413783971Z","Action":"output","Test":"TestCPUBurn","Output":"        throttled_usec 51837587\n"}
+{"Time":"2026-11-29T10:08:07.413786165Z","Action":"output","Test":"TestCPUBurn","Output":"        nr_bursts 0\n"}
+{"Time":"2026-11-29T10:08:07.41378899Z","Action":"output","Test":"TestCPUBurn","Output":"        burst_usec 0\n"}
+{"Time":"2026-11-29T10:08:07.413796295Z","Action":"output","Test":"TestCPUBurn","Output":"--- PASS: TestCPUBurn (5.01s)\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:08:07.413835762Z","Action":"pass","Test":"TestCPUBurn","Elapsed":5.01}
+{"Time":"2026-11-29T10:08:07.413848757Z","Action":"output","Output":"PASS\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:08:07.41520614Z","Action":"pass","Elapsed":5.012}

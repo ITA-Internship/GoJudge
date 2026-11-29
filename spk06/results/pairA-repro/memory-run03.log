@@ -1,0 +1,8 @@
+{"Time":"2026-11-29T10:08:57.412978683Z","Action":"start"}
+{"Time":"2026-11-29T10:08:57.416090208Z","Action":"run","Test":"TestMemoryExhaustion"}
+{"Time":"2026-11-29T10:08:57.416206305Z","Action":"output","Test":"TestMemoryExhaustion","Output":"=== RUN   TestMemoryExhaustion\n","OutputType":"frame"}
+{"Time":"2026-11-29T10:08:57.537888642Z","Action":"output","Test":"TestMemoryExhaustion","Output":"    memhog_test.go:14: allocated 100 MiB\n"}
+{"Time":"2026-11-29T10:08:57.718656208Z","Action":"output","Test":"TestMemoryExhaustion","Output":"    memhog_test.go:14: allocated 200 MiB\n"}
+{"Time":"2026-11-29T10:08:57.929164165Z","Action":"output","Test":"TestMemoryExhaustion","Output":"    memhog_test.go:14: allocated 300 MiB\n"}
+{"Time":"2026-11-29T10:08:58.150736512Z","Action":"output","Test":"TestMemoryExhaustion","Output":"    memhog_test.go:14: allocated 400 MiB\n"}
+{"Time":"2026-11-29T10:08:58.349549804Z","Action":"output","Test":"TestMemoryExhaustion","Output":"    memhog_test.go:14: allocated 500 MiB\n"}
