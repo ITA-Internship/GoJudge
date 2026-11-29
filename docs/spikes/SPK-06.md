@@ -6,8 +6,8 @@
 - **Owner:** Pair B
 - **Timebox:** 3.5 pair-days (Sprint 2, stretch).
 - **Starting point:** SPK-05 Conditional go: gVisor with `network=none` proposed as primary candidate, with most other controls untested under `runsc` (SPK-05, conditions 1 and 2)
-- **Outcome:** Conditional go. The suite is defined and was run repeatably on two runtimes. Six of seven control areas are verified under gVisor (E). The process limit under gVisor is not verified (H). Reproduction by another pair is pending
-- **Experiment code:** branch `spike/SPK-06-security-suite`, directory `spk06/` (not merged to `main`). Evidence commit: [`83429ee28b2cdee3dae5d4b2a6a47bdd236dbeba`](https://github.com/ITA-Internship/GoJudge/tree/83429ee28b2cdee3dae5d4b2a6a47bdd236dbeba/spk06)
+- **Outcome:** Conditional go. The suite is defined and was run repeatably on two runtimes. Network, timeout, filesystem and output are verified in Jobs under gVisor (E). CPU and memory are verified on the host from one probe Pod each (E16, E17), because the in-sandbox figures are not reliable. The process limit under gVisor is not verified (H). The baseline was reproduced by Pair A with the same results (SC-C); the gVisor run was not reproduced by a second pair
+- **Experiment code:** branch `spike/SPK-06-security-suite`, directory `spk06/` (not merged to `main`). Evidence commit: [`83429ee28b2cdee3dae5d4b2a6a47bdd236dbeba`](https://github.com/ITA-Internship/GoJudge/tree/83429ee28b2cdee3dae5d4b2a6a47bdd236dbeba/spk06). Pair A reproduction: commit [`7c2c489`](https://github.com/ITA-Internship/GoJudge/tree/7c2c489/spk06/results/pairA-repro)
 - **Out of scope:** repeating the SPK-05 comparison, a new DEC-08 recommendation, approving DEC-08 or DEC-02, selecting a production mechanism, the production judge, learner-submitted code
 
 ## Evidence classes
@@ -29,7 +29,7 @@ Isolated experimental environment: a dedicated local k3d cluster `spk06`, one se
 | Fixture image | `gojudge-spk06:dev`, built from `spk06/image` | same source |
 | Network policy | deny-egress `NetworkPolicy` in namespace `spk06` | same, `network=none` also set by the handler |
 
-The two runs were made on different machines, so the node kernels differ (see Limitations). The baseline cpu and process checks were run with the first version of those two tests; the gVisor run used the changed version (F-5).
+The two runs were made on different machines, so the node kernels differ (see Limitations). The baseline cpu and process checks were run with the first version of those two tests; the gVisor run and the Pair A reproduction used the changed version (F-5). The reproduction gave the same cpu and process results (E19, E24).
 
 ### Experimental parameters
 Not approved production limits. Taken from SPK-01, except the pids limit, which is our own choice.
@@ -51,7 +51,7 @@ Final limits are not defined and are agreed separately (see Open questions). Whe
 |---|---|---|---|
 | S1 | All seven control areas have documented validation cases and evidence statuses | Verified | SC-A matrix below |
 | S2 | The repeatable execution mechanism and the evidence format are documented | Verified | `spk06/README.md`, `run-suite.sh`, `*.jsonl` per area |
-| S3 | Supported experimental runs and their limitations are reported | Partially verified | Runs in E1-E17. Not verified: the pids limit under gVisor, a second pair's reproduction, Cilium + gVisor (not run). See Limitations |
+| S3 | Supported experimental runs and their limitations are reported | Partially verified | Runs in E1-E24. Baseline reproduced by Pair A (SC-C). Not verified: the pids limit under gVisor, a second pair's reproduction of the gVisor run, Cilium + gVisor (not run). See Limitations |
 
 ## SC-A: Validation matrix
 
@@ -91,15 +91,31 @@ Runs: network 5, other areas 3. All runs completed; no run is missing. Evidence 
 | E16 | CPU, host side | gVisor | 1 | Pod cgroup on the node: `cpu.max` `100000 100000`, ~5.15 s of CPU in ~5 s, throttled in 50 of 65 periods. In-sandbox figure in the same run: 1.47 cores | `gVisor/host-probes/cpu-*` |
 | E17 | Memory, host side | gVisor | 1 | Pod cgroup on the node: `memory.max` 536870912, `memory.peak` 512 MiB, `oom_kill 1`. In-sandbox figure in the same run: 2500 MiB | `gVisor/host-probes/memory-*` |
 
-E16 and E17 are single runs of a probe Pod with the suite limits, started with `kubectl exec` and sampled on the node every 0.5 s (`spk06/host-probe.sh`). They are not Jobs.
+E16 and E17 are single runs of a probe Pod with the suite limits, started with `kubectl exec` and sampled on the node every 0.5 s (`spk06/host-probe.sh`). They are not Jobs. A single run was used because the Pod cgroup has to be sampled on the node while the test runs, which the Job runner does not do; this is below the 3-run target.
 
 The end of `memory-test.log` (`waiting on pid 3 ... EOF`, `command terminated with exit code 128`) is expected in E17: the sandbox is killed by the OOM kill, so the `kubectl exec` session loses it. The Pod state in `memory-pod-state.json` is `OOMKilled`, exit code 137.
+
+## SC-C: Reproduction by another pair
+
+Pair A (Oleksii Malynovskyi) ran the baseline from `spk06/README.md` on a different machine, with the changed cpu and process tests: Windows/WSL2, k3d cluster `spk06`, k3s v1.35.5, containerd 2.2.3-k3s1, node kernel `6.18.33.2-microsoft-standard-WSL2`, `POD_MAX_PIDS=128`, 29 Nov 2026. Evidence: `spk06/results/pairA-repro/` in commit `7c2c489`.
+
+| ID | Area | Runs | Result | Same as baseline |
+|---|---|---|---|---|
+| E18 | Network | 5 | FAIL 0/5: all 4 targets reached in every run | Yes (E1) |
+| E19 | CPU | 3 | 1.00-1.01 cores used (12 CPUs visible), limit 1 | Yes (E2) |
+| E20 | Memory | 3 | `OOMKilled` (137), killed after 500 MiB | Yes (E3) |
+| E21 | Timeout | 3 | `DeadlineExceeded`, Job failed after 6 s | Yes (E4) |
+| E22 | Filesystem | 3 | PASS 3/3 | Yes (E5) |
+| E23 | Output | 3 | log 1,048,941-1,048,956 bytes, verdict kept | Yes (E6) |
+| E24 | Process | 3 | stopped at 119 processes, `resource temporarily unavailable` (pod limit 128) | Yes (E7) |
+
+The gVisor run was not reproduced by a second pair.
 
 ## Findings
 
 | ID | Finding | Class |
 |---|---|---|
-| F-1 | Network: runc fails 0/5 (the start-up window of SPK-01 F-03 is reproduced). gVisor with `network=none` blocks all 4 targets in 5/5 runs, from 0 s. This repeats SPK-05 E12 in k3d with the same fixture | E (E1, E8) |
+| F-1 | Network: runc fails 0/5 (the start-up window of SPK-01 F-03 is reproduced). gVisor with `network=none` blocks all 4 targets in 5/5 runs, from 0 s. This repeats SPK-05 E12 in k3d with the same fixture. Unlike SPK-05 E12, E8 ran with both `network=none` and the deny-egress NetworkPolicy; they work together without affecting Pod start or log retrieval | E (E1, E8) |
 | F-2 | Memory: the limit works on the host, the Pod cgroup stayed at 512 MiB and one OOM kill was recorded (E17). The fixture reported 2500 MiB inside the sandbox before the kill (E10), against 500 MiB on runc (E3). Why the allocation went beyond the limit is not established | E for both figures, H for the cause |
 | F-3 | CPU: the limit works on the host (~1.0 core, throttled, E16). The in-sandbox `getrusage` figure is 1.44-1.51 cores, too high compared with the host. The cause is not established; Sentry may account CPU time itself | E for both figures, H for the cause |
 | F-4 | Process: under gVisor the fixture stops at 41-42 processes with `cannot allocate memory`, not at the pids limit of 128. Raising the Pod memory to 2Gi did not change it (E15), so it is not the container memory limit. Whether a pids limit applies to processes inside the sandbox is not verified | E for the stop, H for the pids limit |
@@ -125,7 +141,7 @@ Full instructions are in `spk06/README.md` on the spike branch. Summary:
   ```
 - **Per-run evidence:** for every run, `<area>-runNN.log`, `-job.json`, `-pod.yaml` and one line in `<area>.jsonl` (area, run index, runtime class, limits, Job and container state, exit code, verdict, log bytes, duration). `env.txt` records the context, versions and image. `env.txt` is rewritten on every `run-suite.sh` invocation, so it describes the last invocation in that folder
 - **Cleanup:** `./spk06/cleanup.sh` deletes the cluster. Results stay in `spk06/results/`. `gvisor-setup.sh` has to be repeated after every new `setup.sh`, because its files live inside the node
-- **Reproduction by another pair:** not done yet. It is required by the acceptance criteria and is open
+- **Reproduction by another pair:** done for the baseline by Pair A with the documented instructions, all 7 areas match (SC-C). The gVisor run was not reproduced by a second pair
 
 ## Failure and stop criteria
 
@@ -137,14 +153,14 @@ None of the three stop criteria from the brief was met.
 ## Limitations and residual risks
 
 - One node, one k3s version, 3 runs per check (5 for network)
-- The baseline and gVisor runs were made on different machines (node kernels `6.12.76-linuxkit` and `6.6.87.2-microsoft-standard-WSL2`), so the comparison is indicative. The baseline cpu and process checks used the first version of the two tests
+- The baseline and gVisor runs were made on different machines (node kernels `6.12.76-linuxkit` and `6.6.87.2-microsoft-standard-WSL2`), so the comparison is indicative. The baseline cpu and process checks used the first version of the two tests; the Pair A reproduction used the changed version with the same result
 - Process limit under gVisor: not verified (F-4, H)
 - CPU and memory under gVisor are verified on the host from one probe Pod each (E16, E17), not from a Job. The cause of the in-sandbox figures is not established (H)
 - The suite is not tied to a mechanism, but only runc and gVisor were run. Cilium + gVisor was not run: no agreed environment
 - The runtime is chosen per Pod; nothing here stops a Pod from using another `runtimeClassName` (SPK-05)
 - With `network=none` the Pod has no DNS and no API server, so results leave only through stdout and the exit code
 - Only trusted fixtures were run. Compile time and overhead of learner code under `runsc`, TTL cleanup, cancellation and non-root enforcement under `runsc` were not tested (H, SPK-05 condition 1)
-- A second pair has not yet reproduced the runs
+- A second pair reproduced only the baseline (SC-C), not the gVisor run
 
 ## Open questions
 - Final limits for CPU, memory, processes and output. The values used here are experimental parameters (SC-A), not requirements. They are agreed separately, with these results as input
@@ -153,9 +169,9 @@ None of the three stop criteria from the brief was met.
 
 ## Outcome
 
-**Conditional go.** A reusable suite with seven bounded trusted fixtures, a runner and an evidence format exists and was executed repeatably on runc and on gVisor with `network=none`. Network, timeout, filesystem and output are verified on both runtimes. CPU and memory limits are verified on the host under gVisor, while the in-sandbox figures are not reliable. The process limit under gVisor is not verified.
+**Conditional go.** A reusable suite with seven bounded trusted fixtures, a runner and an evidence format exists and was executed repeatably on runc and on gVisor with `network=none`. Network isolation is verified under gVisor with `network=none` and fails on runc (F-1). Timeout, filesystem and output are verified on both runtimes. The baseline was reproduced by Pair A with the same results (SC-C). CPU and memory limits are verified on the host under gVisor, while the in-sandbox figures are not reliable. The process limit under gVisor is not verified.
 
-Conditions for a full go: reproduction by a second pair, a check of the process limit under gVisor, and a decision on final limits.
+Conditions for a full go: reproduction of the gVisor run by a second pair, a check of the process limit under gVisor, and a decision on final limits.
 
 This report selects and approves no production isolation mechanism and does not approve DEC-08 or DEC-02.
 
@@ -163,6 +179,7 @@ This report selects and approves no production isolation mechanism and does not 
 - Agree the final CPU, memory, process and output limits, using E1-E17 as input
 - Decide whether host-side cgroup metrics become the standard way to verify CPU and memory under gVisor
 - Decide whether the runner's memory check should also record the peak
+- Add an internal safety cap to `TestMemoryExhaustion` for runs without a Pod memory limit
 - Decide on a Cilium + gVisor run once an environment is agreed
 
 ## Sources
@@ -170,4 +187,4 @@ This report selects and approves no production isolation mechanism and does not 
 - SPK-01 report: `docs/spikes/SPK-01.md` (experimental limits, SC-02, SC-03, SC-05, SC-07, F-03)
 - MVP Proposal §7: `docs/product/mvp-proposal.md`
 - Product Backlog §3.1: `docs/product/product-backlog.md`
-- Experiment code and logs: branch `spike/SPK-06-security-suite`, `spk06/`, evidence commit `83429ee28b2cdee3dae5d4b2a6a47bdd236dbeba`
+- Experiment code and logs: branch `spike/SPK-06-security-suite`, `spk06/`, evidence commit `83429ee28b2cdee3dae5d4b2a6a47bdd236dbeba`, Pair A reproduction commit `7c2c489`
