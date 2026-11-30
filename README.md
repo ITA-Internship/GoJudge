@@ -6,7 +6,7 @@ GoJudge is a lightweight, LeetCode-style platform where learners solve Go progra
 
 The project is an educational Go backend development internship. Eight interns work in four rotating pairs over 12 weeks to deliver a working MVP while building professional Junior Go Developer skills.
 
-> **Status:** Early planning. The repository currently contains documentation scaffolding only. See [Project Status](#project-status).
+> > **Status:** Early development. The repository contains documentation, local infrastructure, structured logging and the HTTP server foundation (health endpoints). Functional features are not implemented yet. See [Project Status](#project-status).
 
 ## Project Goals
 
@@ -167,8 +167,8 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ## Project Status
 
-- Repository: documentation scaffolding in place.
-- Specifications: none approved yet.
-- Application code: not yet started.
+- Repository: documentation, local infrastructure and the first application code are in place.
+- Specifications: see [specs/features/](specs/features/) for the current status of each specification.
+- Application code: HTTP server with health endpoints (`/livez`, `/readyz`), structured logging and request IDs. No functional or authentication endpoints yet.
 - Local infrastructure: k3d cluster, RabbitMQ and PostgreSQL, see [infra/README.md](/infra/README.md).
-- Application setup and deployment: to be documented.
+- Application setup: see [Run the API server](#run-the-api-server). Deployment: to be documented.
