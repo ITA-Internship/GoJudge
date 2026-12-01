@@ -151,6 +151,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 |----------|---------|
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution rules, branching, review and definitions of Ready and Done |
 | [docs/sdd-workflow.md](docs/sdd-workflow.md) | Specification-Driven Development workflow |
+| [docs/architecture/container-images.md](docs/architecture/container-images.md) | API and orchestrator container image builds |
 | [specs/templates/feature-spec-template.md](specs/templates/feature-spec-template.md) | Template for feature specifications |
 | [specs/features/](specs/features/) | Feature specifications |
 | [infra/README.md](/infra/README.md) | Local infrastructure: cluster, RabbitMQ and PostgreSQL |
