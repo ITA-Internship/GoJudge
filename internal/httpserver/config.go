@@ -17,6 +17,7 @@ const (
 	EnvWriteTimeout      = "GOJUDGE_HTTP_WRITE_TIMEOUT"
 	EnvIdleTimeout       = "GOJUDGE_HTTP_IDLE_TIMEOUT"
 	EnvShutdownTimeout   = "GOJUDGE_HTTP_SHUTDOWN_TIMEOUT"
+	EnvReadinessTimeout  = "GOJUDGE_HTTP_READINESS_TIMEOUT"
 )
 
 // Default values. Documented in docs/architecture/http-server.md.
@@ -27,6 +28,7 @@ const (
 	DefaultWriteTimeout      = 15 * time.Second
 	DefaultIdleTimeout       = 60 * time.Second
 	DefaultShutdownTimeout   = 10 * time.Second
+	DefaultReadinessTimeout  = 2 * time.Second
 )
 
 // Config holds the HTTP server settings.
@@ -37,6 +39,7 @@ type Config struct {
 	WriteTimeout      time.Duration // http.Server.WriteTimeout
 	IdleTimeout       time.Duration // http.Server.IdleTimeout
 	ShutdownTimeout   time.Duration // graceful-shutdown deadline
+	ReadinessTimeout  time.Duration // limit for all readiness checks of one /readyz request
 }
 
 // DefaultConfig returns the documented defaults.
@@ -48,6 +51,7 @@ func DefaultConfig() Config {
 		WriteTimeout:      DefaultWriteTimeout,
 		IdleTimeout:       DefaultIdleTimeout,
 		ShutdownTimeout:   DefaultShutdownTimeout,
+		ReadinessTimeout:  DefaultReadinessTimeout,
 	}
 }
 
@@ -68,6 +72,7 @@ func (c Config) Validate() error {
 		{"WriteTimeout", c.WriteTimeout},
 		{"IdleTimeout", c.IdleTimeout},
 		{"ShutdownTimeout", c.ShutdownTimeout},
+		{"ReadinessTimeout", c.ReadinessTimeout},
 	}
 	for _, d := range durations {
 		if d.v <= 0 {
@@ -123,6 +128,7 @@ func LoadConfig(lookup LookupFunc) (Config, error) {
 		{EnvWriteTimeout, &cfg.WriteTimeout},
 		{EnvIdleTimeout, &cfg.IdleTimeout},
 		{EnvShutdownTimeout, &cfg.ShutdownTimeout},
+		{EnvReadinessTimeout, &cfg.ReadinessTimeout},
 	}
 	for _, d := range durations {
 		v, ok := lookup(d.env)

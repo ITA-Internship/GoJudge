@@ -6,7 +6,7 @@ GoJudge is a lightweight, LeetCode-style platform where learners solve Go progra
 
 The project is an educational Go backend development internship. Eight interns work in four rotating pairs over 12 weeks to deliver a working MVP while building professional Junior Go Developer skills.
 
-> > **Status:** Early development. The repository contains documentation, local infrastructure, structured logging and the HTTP server foundation (health endpoints). Functional features are not implemented yet. See [Project Status](#project-status).
+> **Status:** Early development. The repository contains documentation, local infrastructure, structured logging and the HTTP server foundation (health endpoints). Functional features are not implemented yet. See [Project Status](#project-status).
 
 ## Project Goals
 

@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -169,9 +170,9 @@ func TestRegistrationPoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	s.Handle("GET /test/echo", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s.Router().Get("/test/echo", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, observability.RequestIDFromContext(r.Context()))
-	}))
+	})
 	base, _ := startServer(t, s)
 
 	resp, body := get(t, base+"/test/echo", nil)
@@ -190,11 +191,14 @@ func TestShutdown_GracefulWithinDeadline(t *testing.T) {
 
 	started := make(chan struct{})
 	release := make(chan struct{})
-	s.Handle("GET /test/slow", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	ctxErrDuringDrain := make(chan error, 1)
+	s.Router().Get("/test/slow", func(w http.ResponseWriter, r *http.Request) {
 		close(started)
 		<-release
+		// BaseContext must stay alive while requests drain.
+		ctxErrDuringDrain <- r.Context().Err()
 		w.WriteHeader(http.StatusOK)
-	}))
+	})
 	base, serveDone := startServer(t, s)
 
 	if resp, _ := get(t, base+ReadinessPath, nil); resp.StatusCode != http.StatusOK {
@@ -236,6 +240,9 @@ func TestShutdown_GracefulWithinDeadline(t *testing.T) {
 	if code := <-inflight; code != http.StatusOK {
 		t.Fatalf("in-flight request = %d, want 200 (drained)", code)
 	}
+	if err := <-ctxErrDuringDrain; err != nil {
+		t.Fatalf("request context cancelled while draining: %v", err)
+	}
 	if err := <-serveDone; err != nil {
 		t.Fatalf("Serve returned %v after graceful shutdown, want nil", err)
 	}
@@ -258,10 +265,15 @@ func TestShutdown_DeadlineExceededIsSurfaced(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 	defer close(release)
-	s.Handle("GET /test/stuck", http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	handlerCtxDone := make(chan struct{})
+	s.Router().Get("/test/stuck", func(_ http.ResponseWriter, r *http.Request) {
 		close(started)
-		<-release
-	}))
+		select {
+		case <-r.Context().Done():
+			close(handlerCtxDone)
+		case <-release:
+		}
+	})
 	base, _ := startServer(t, s)
 
 	go func() {
@@ -282,6 +294,11 @@ func TestShutdown_DeadlineExceededIsSurfaced(t *testing.T) {
 	if s.Ready() {
 		t.Fatal("server reports ready after failed shutdown")
 	}
+	select {
+	case <-handlerCtxDone:
+	case <-time.After(time.Second):
+		t.Fatal("long-running handler was not told to stop (BaseContext not cancelled)")
+	}
 }
 
 func waitFor(t *testing.T, cond func() bool) {
@@ -293,4 +310,105 @@ func waitFor(t *testing.T, cond func() bool) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
+}
+
+func TestBaseContext_IsParentOfRequestContext(t *testing.T) {
+	s, err := New(testConfig(), discardLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if s.httpSrv.BaseContext == nil {
+		t.Fatal("BaseContext is not set")
+	}
+	if got := s.httpSrv.BaseContext(nil); got != s.baseCtx {
+		t.Fatal("BaseContext does not return the server base context")
+	}
+}
+
+func TestReadiness_Checks(t *testing.T) {
+	logs := &syncBuffer{}
+	cfg := testConfig()
+	cfg.ReadinessTimeout = 100 * time.Millisecond
+	s, err := New(cfg, observability.NewLogger(logs, slog.LevelInfo))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+
+	var dbDown atomic.Bool
+	var sawDeadline atomic.Bool
+	s.AddReadinessCheck("postgres", func(ctx context.Context) error {
+		if _, ok := ctx.Deadline(); ok {
+			sawDeadline.Store(true)
+		}
+		if dbDown.Load() {
+			return errors.New("connection refused")
+		}
+		return nil
+	})
+	base, _ := startServer(t, s)
+
+	if resp, _ := get(t, base+ReadinessPath, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("readiness with healthy check = %d, want 200", resp.StatusCode)
+	}
+	if !sawDeadline.Load() {
+		t.Error("check context has no deadline (ReadinessTimeout not applied)")
+	}
+
+	dbDown.Store(true)
+	resp, body := get(t, base+ReadinessPath, nil)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("readiness with failing check = %d, want 503", resp.StatusCode)
+	}
+	if strings.Contains(body, "postgres") || strings.Contains(body, "refused") {
+		t.Errorf("readiness body leaks check details: %q", body)
+	}
+	raw := logs.String()
+	if !strings.Contains(raw, `"msg":"readiness check failed"`) || !strings.Contains(raw, `"check":"postgres"`) {
+		t.Errorf("failed check not logged: %s", raw)
+	}
+
+	if resp, _ := get(t, base+LivenessPath, nil); resp.StatusCode != http.StatusOK {
+		t.Fatalf("liveness must not depend on checks, got %d", resp.StatusCode)
+	}
+}
+
+func TestReadiness_CheckTimeout(t *testing.T) {
+	cfg := testConfig()
+	cfg.ReadinessTimeout = 50 * time.Millisecond
+	s, err := New(cfg, discardLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.AddReadinessCheck("slow", func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	base, _ := startServer(t, s)
+
+	begin := time.Now()
+	resp, _ := get(t, base+ReadinessPath, nil)
+	if resp.StatusCode != http.StatusServiceUnavailable {
+		t.Fatalf("readiness with hanging check = %d, want 503", resp.StatusCode)
+	}
+	if elapsed := time.Since(begin); elapsed > time.Second {
+		t.Fatalf("readiness took %s, ReadinessTimeout %s", elapsed, cfg.ReadinessTimeout)
+	}
+}
+
+func TestMethodNotAllowed_GoesThroughMiddleware(t *testing.T) {
+	logs := &syncBuffer{}
+	s, err := New(testConfig(), observability.NewLogger(logs, slog.LevelInfo))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, LivenessPath, nil))
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("POST /livez = %d, want 405", rec.Code)
+	}
+	id := rec.Header().Get(observability.RequestIDHeader)
+	if id == "" {
+		t.Fatal("405 response has no X-Request-ID")
+	}
+	findAccessLog(t, logs.String(), id)
 }

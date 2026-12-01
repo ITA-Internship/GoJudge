@@ -1,8 +1,11 @@
 package httpserver
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
-	"sync/atomic"
+
+	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
 
 // Health endpoint paths. They sit outside /api/v1 because they are
@@ -18,25 +21,64 @@ var (
 	bodyNotReady = []byte(`{"status":"not_ready"}` + "\n")
 )
 
+// ReadinessCheck reports whether a dependency the server needs is reachable,
+// for example the database: pgxpool.Pool.Ping has this signature. It must
+// return when ctx is done. A nil error means the dependency is ready. The
+// error is logged, so it must not contain credentials.
+type ReadinessCheck func(ctx context.Context) error
+
+type namedCheck struct {
+	name  string
+	check ReadinessCheck
+}
+
 // livenessHandler reports that the process is running. It never checks
-// dependencies.
+// dependencies, so a slow dependency cannot get the process restarted.
 func livenessHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeHealth(w, http.StatusOK, bodyAlive)
 	})
 }
 
-// readinessHandler reports the HTTP server lifecycle only: 200 while the
-// server is accepting requests, 503 before Serve and once shutdown begins.
-// It says nothing about the database, authentication, messaging or judge.
-func readinessHandler(ready *atomic.Bool) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		if ready.Load() {
-			writeHealth(w, http.StatusOK, bodyReady)
+// readinessHandler returns 200 only while the server is serving and every
+// registered readiness check passes within Config.ReadinessTimeout.
+// Otherwise it returns 503. The body never says which check failed.
+func (s *Server) readinessHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.ready.Load() || !s.checksPass(r.Context()) {
+			writeHealth(w, http.StatusServiceUnavailable, bodyNotReady)
 			return
 		}
-		writeHealth(w, http.StatusServiceUnavailable, bodyNotReady)
+		writeHealth(w, http.StatusOK, bodyReady)
 	})
+}
+
+// checksPass runs every registered check, logs each failure and reports
+// whether all of them passed.
+func (s *Server) checksPass(ctx context.Context) bool {
+	s.checksMu.RLock()
+	checks := append([]namedCheck(nil), s.checks...)
+	s.checksMu.RUnlock()
+
+	if len(checks) == 0 {
+		return true
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.ReadinessTimeout)
+	defer cancel()
+
+	ok := true
+	for _, c := range checks {
+		if err := c.check(ctx); err != nil {
+			ok = false
+			s.logger.WarnContext(ctx, "readiness check failed",
+				slog.String("check", c.name),
+				slog.String("error", err.Error()),
+				slog.String("request_id", observability.RequestIDFromContext(ctx)),
+			)
+		}
+	}
+	return ok
 }
 
 func writeHealth(w http.ResponseWriter, status int, body []byte) {

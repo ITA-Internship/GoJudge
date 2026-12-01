@@ -41,8 +41,10 @@ func run(ctx context.Context, lookup httpserver.LookupFunc, out io.Writer) error
 		return err
 	}
 
-	// Future endpoints are registered here, before Serve, e.g.:
-	// srv.Handle("GET /api/v1/me", meHandler)
+	// Future endpoints and dependency checks are registered here, before
+	// Serve, e.g.:
+	//   srv.Router().Get("/api/v1/me", meHandler)
+	//   srv.AddReadinessCheck("postgres", pool.Ping) // once INF-05 adds the pool
 
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
