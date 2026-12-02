@@ -32,10 +32,24 @@ func env(m map[string]string) httpserver.LookupFunc {
 	return func(k string) (string, bool) { v, ok := m[k]; return v, ok }
 }
 
-func TestRun_InvalidConfigReturnsError(t *testing.T) {
-	err := run(context.Background(), env(map[string]string{httpserver.EnvShutdownTimeout: "0s"}), &syncBuffer{})
-	if err == nil || !strings.Contains(err.Error(), "ShutdownTimeout") {
-		t.Fatalf("run error = %v, want ShutdownTimeout validation error", err)
+func TestRun_StartupErrors(t *testing.T) {
+	tests := []struct {
+		name    string
+		env     map[string]string
+		wantErr string
+	}{
+		{"zero shutdown timeout", map[string]string{httpserver.EnvShutdownTimeout: "0s"}, "ShutdownTimeout"},
+		{"unparsable duration", map[string]string{httpserver.EnvReadTimeout: "fast"}, httpserver.EnvReadTimeout},
+		{"address without port", map[string]string{httpserver.EnvAddr: "localhost"}, "not host:port"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := run(context.Background(), env(tc.env), &syncBuffer{})
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("run error = %v, want it to mention %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 

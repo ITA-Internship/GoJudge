@@ -64,8 +64,8 @@ func New(cfg Config, logger *slog.Logger) (*Server, error) {
 	s.router.Use(observability.RequestID)
 	s.router.Use(observability.AccessLog(logger))
 
-	s.router.Method(http.MethodGet, LivenessPath, livenessHandler())
-	s.router.Method(http.MethodGet, ReadinessPath, s.readinessHandler())
+	s.router.Get(LivenessPath, s.handleLiveness)
+	s.router.Get(ReadinessPath, s.handleReadiness)
 
 	s.httpSrv = &http.Server{
 		Addr:              cfg.Addr,

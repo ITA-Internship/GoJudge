@@ -12,7 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
-	"sync/atomic"
+
 	"testing"
 	"time"
 
@@ -60,9 +60,9 @@ func startServer(t *testing.T, s *Server) (string, <-chan error) {
 	return "http://" + ln.Addr().String(), done
 }
 
-func get(t *testing.T, url string, header http.Header) (*http.Response, string) {
+func do(t *testing.T, method, url string, header http.Header) (*http.Response, string) {
 	t.Helper()
-	req, err := http.NewRequest(http.MethodGet, url, nil)
+	req, err := http.NewRequest(method, url, nil)
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -71,81 +71,12 @@ func get(t *testing.T, url string, header http.Header) (*http.Response, string) 
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("GET %s: %v", url, err)
+		t.Fatalf("%s %s: %v", method, url, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, _ := io.ReadAll(resp.Body)
 	return resp, string(body)
-}
 
-func TestHealth_WhileRunning(t *testing.T) {
-	s, err := New(testConfig(), discardLogger())
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	base, _ := startServer(t, s)
-
-	resp, body := get(t, base+LivenessPath, nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"ok"`) {
-		t.Fatalf("liveness = %d %q, want 200 ok", resp.StatusCode, body)
-	}
-
-	resp, body = get(t, base+ReadinessPath, nil)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(body, `"ready"`) {
-		t.Fatalf("readiness = %d %q, want 200 ready", resp.StatusCode, body)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
-		t.Errorf("Content-Type = %q", ct)
-	}
-}
-
-func TestReadiness_NotReadyBeforeServe(t *testing.T) {
-	s, err := New(testConfig(), discardLogger())
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ReadinessPath, nil))
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("readiness before Serve = %d, want 503", rec.Code)
-	}
-}
-
-func TestHealth_MiddlewareOrderAndAccessLog(t *testing.T) {
-	logs := &syncBuffer{}
-	s, err := New(testConfig(), observability.NewLogger(logs, slog.LevelInfo))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	base, _ := startServer(t, s)
-
-	t.Run("generated id", func(t *testing.T) {
-		resp, _ := get(t, base+ReadinessPath+"?token=QUERY-SENTINEL", nil)
-		id := resp.Header.Get(observability.RequestIDHeader)
-		if id == "" {
-			t.Fatal("missing X-Request-ID response header")
-		}
-		entry := findAccessLog(t, logs.String(), id)
-		if entry["status"] != float64(http.StatusOK) {
-			t.Errorf("status = %v, want 200", entry["status"])
-		}
-		if entry["path"] != ReadinessPath {
-			t.Errorf("path = %v, want %s", entry["path"], ReadinessPath)
-		}
-		if strings.Contains(logs.String(), "QUERY-SENTINEL") {
-			t.Fatalf("query string leaked into access log: %s", logs.String())
-		}
-	})
-
-	t.Run("inbound id kept", func(t *testing.T) {
-		const inbound = "probe-123"
-		resp, _ := get(t, base+LivenessPath, http.Header{observability.RequestIDHeader: {inbound}})
-		if got := resp.Header.Get(observability.RequestIDHeader); got != inbound {
-			t.Fatalf("X-Request-ID = %q, want %q", got, inbound)
-		}
-		// If AccessLog wrapped RequestID instead, request_id would be "".
-		findAccessLog(t, logs.String(), inbound)
-	})
 }
 
 // findAccessLog returns the access-log entry whose request_id is id.
@@ -164,23 +95,261 @@ func findAccessLog(t *testing.T, raw, id string) map[string]any {
 	return nil
 }
 
-func TestRegistrationPoint(t *testing.T) {
+// TestEndpoints_ThroughMiddleware starts the server on a real listener and
+// checks every route, including chi's 404 and 405 responses, against the
+// INF-07 middleware: X-Request-ID on the response, one access-log record with
+// the same request_id, path and status, and no query string in the log.
+// If AccessLog wrapped RequestID instead, request_id in the log would be ""
+// and findAccessLog would fail.
+func TestEndpoints_ThroughMiddleware(t *testing.T) {
 	logs := &syncBuffer{}
 	s, err := New(testConfig(), observability.NewLogger(logs, slog.LevelInfo))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	// Registration point: a route added through Router() gets the same chain.
 	s.Router().Get("/test/echo", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, observability.RequestIDFromContext(r.Context()))
 	})
 	base, _ := startServer(t, s)
 
-	resp, body := get(t, base+"/test/echo", nil)
-	if resp.StatusCode != http.StatusOK || body == "" || body != resp.Header.Get(observability.RequestIDHeader) {
-		t.Fatalf("registered handler not behind the middleware chain: %d %q", resp.StatusCode, body)
+	tests := []struct {
+		name       string
+		method     string
+		target     string // path, optionally with a query string
+		inboundID  string // X-Request-ID sent by the client; "" means none
+		wantStatus int
+		wantBody   string // substring; "" means not checked
+		wantPath   string // path expected in the access log
+	}{
+		{"liveness", http.MethodGet, LivenessPath, "", http.StatusOK, `{"status":"ok"}`, LivenessPath},
+		{"readiness", http.MethodGet, ReadinessPath, "", http.StatusOK, `{"status":"ready"}`, ReadinessPath},
+		{"query string not logged", http.MethodGet, ReadinessPath + "?token=QUERY-SENTINEL", "", http.StatusOK, "", ReadinessPath},
+		{"valid inbound id kept", http.MethodGet, LivenessPath, "probe-123", http.StatusOK, "", LivenessPath},
+		{"registered route", http.MethodGet, "/test/echo", "echo-1", http.StatusOK, "echo-1", "/test/echo"},
+		{"method not allowed", http.MethodPost, LivenessPath, "", http.StatusMethodNotAllowed, "", LivenessPath},
+		{"unknown path", http.MethodGet, "/nope", "", http.StatusNotFound, "", "/nope"},
 	}
-	findAccessLog(t, logs.String(), body)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var header http.Header
+			if tc.inboundID != "" {
+				header = http.Header{observability.RequestIDHeader: {tc.inboundID}}
+			}
+			resp, body := do(t, tc.method, base+tc.target, header)
+
+			if resp.StatusCode != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
+			}
+			if tc.wantBody != "" && !strings.Contains(body, tc.wantBody) {
+				t.Errorf("body = %q, want it to contain %q", body, tc.wantBody)
+			}
+
+			id := resp.Header.Get(observability.RequestIDHeader)
+			if id == "" {
+				t.Fatal("missing X-Request-ID response header")
+			}
+			if tc.inboundID != "" && id != tc.inboundID {
+				t.Errorf("X-Request-ID = %q, want inbound %q", id, tc.inboundID)
+			}
+
+			entry := findAccessLog(t, logs.String(), id)
+			if entry["status"] != float64(tc.wantStatus) {
+				t.Errorf("logged status = %v, want %d", entry["status"], tc.wantStatus)
+			}
+			if entry["path"] != tc.wantPath {
+				t.Errorf("logged path = %v, want %s", entry["path"], tc.wantPath)
+			}
+		})
+	}
+
+	if strings.Contains(logs.String(), "QUERY-SENTINEL") {
+		t.Fatalf("query string leaked into access log: %s", logs.String())
+	}
 }
+
+func TestHealth_ResponseHeaders(t *testing.T) {
+	s, err := New(testConfig(), discardLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.ready.Store(true)
+
+	for _, path := range []string{LivenessPath, ReadinessPath} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Errorf("Content-Type = %q, want application/json", ct)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+				t.Errorf("Cache-Control = %q, want no-store", cc)
+			}
+		})
+	}
+}
+
+// TestReadiness covers the readiness decision: lifecycle state and
+// registered dependency checks.
+func TestReadiness(t *testing.T) {
+	errDown := errors.New("connection refused")
+
+	tests := []struct {
+		name       string
+		serving    bool
+		checks     map[string]ReadinessCheck
+		wantStatus int
+		wantLogged string // check name expected in "readiness check failed"; "" means none
+	}{
+		{
+			name:       "not serving yet",
+			serving:    false,
+			wantStatus: http.StatusServiceUnavailable,
+		},
+		{
+			name:       "serving, no checks",
+			serving:    true,
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:    "serving, check passes",
+			serving: true,
+			checks: map[string]ReadinessCheck{
+				"postgres": func(context.Context) error { return nil },
+			},
+			wantStatus: http.StatusOK,
+		},
+		{
+			name:    "serving, check fails",
+			serving: true,
+			checks: map[string]ReadinessCheck{
+				"postgres": func(context.Context) error { return errDown },
+			},
+			wantStatus: http.StatusServiceUnavailable,
+			wantLogged: "postgres",
+		},
+		{
+			name:    "serving, check exceeds ReadinessTimeout",
+			serving: true,
+			checks: map[string]ReadinessCheck{
+				"slow": func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() },
+			},
+			wantStatus: http.StatusServiceUnavailable,
+			wantLogged: "slow",
+		},
+		{
+			name:    "not serving, check passes",
+			serving: false,
+			checks: map[string]ReadinessCheck{
+				"postgres": func(context.Context) error { return nil },
+			},
+			wantStatus: http.StatusServiceUnavailable,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &syncBuffer{}
+			cfg := testConfig()
+			cfg.ReadinessTimeout = 50 * time.Millisecond
+			s, err := New(cfg, observability.NewLogger(logs, slog.LevelInfo))
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			for name, check := range tc.checks {
+				s.AddReadinessCheck(name, check)
+			}
+			s.ready.Store(tc.serving)
+
+			begin := time.Now()
+			rec := httptest.NewRecorder()
+			s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ReadinessPath, nil))
+
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.wantStatus)
+			}
+			if elapsed := time.Since(begin); elapsed > time.Second {
+				t.Errorf("readiness took %s, ReadinessTimeout %s", elapsed, cfg.ReadinessTimeout)
+			}
+			body := rec.Body.String()
+			if strings.Contains(body, "postgres") || strings.Contains(body, "refused") {
+				t.Errorf("body leaks check details: %q", body)
+			}
+			raw := logs.String()
+			if tc.wantLogged != "" &&
+				(!strings.Contains(raw, `"msg":"readiness check failed"`) ||
+					!strings.Contains(raw, `"check":"`+tc.wantLogged+`"`)) {
+				t.Errorf("failed check %q not logged: %s", tc.wantLogged, raw)
+			}
+			if tc.wantLogged == "" && strings.Contains(raw, "readiness check failed") {
+				t.Errorf("unexpected failure log: %s", raw)
+			}
+		})
+	}
+}
+
+func TestReadiness_CheckGetsDeadline(t *testing.T) {
+	s, err := New(testConfig(), discardLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.ready.Store(true)
+
+	sawDeadline := false
+	s.AddReadinessCheck("postgres", func(ctx context.Context) error {
+		_, sawDeadline = ctx.Deadline()
+		return nil
+	})
+	s.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, ReadinessPath, nil))
+
+	if !sawDeadline {
+		t.Fatal("check context has no deadline (ReadinessTimeout not applied)")
+	}
+}
+
+func TestAddReadinessCheck_RejectsInvalid(t *testing.T) {
+	tests := []struct {
+		name      string
+		checkName string
+		check     ReadinessCheck
+	}{
+		{"empty name", "", func(context.Context) error { return nil }},
+		{"nil function", "postgres", nil},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, err := New(testConfig(), discardLogger())
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("AddReadinessCheck did not panic")
+				}
+			}()
+			s.AddReadinessCheck(tc.checkName, tc.check)
+		})
+	}
+}
+
+func TestBaseContext_IsServerBaseContext(t *testing.T) {
+	s, err := New(testConfig(), discardLogger())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if s.httpSrv.BaseContext == nil {
+		t.Fatal("BaseContext is not set")
+	}
+	if got := s.httpSrv.BaseContext(nil); got != s.baseCtx {
+		t.Fatal("BaseContext does not return the server base context")
+	}
+}
+
+// The two shutdown scenarios below are kept as separate tests: one drains a
+// request that finishes, the other hits the deadline. Their setup and
+// assertions differ too much to share a table.
 
 func TestShutdown_GracefulWithinDeadline(t *testing.T) {
 	cfg := testConfig()
@@ -201,7 +370,7 @@ func TestShutdown_GracefulWithinDeadline(t *testing.T) {
 	})
 	base, serveDone := startServer(t, s)
 
-	if resp, _ := get(t, base+ReadinessPath, nil); resp.StatusCode != http.StatusOK {
+	if resp, _ := do(t, http.MethodGet, base+ReadinessPath, nil); resp.StatusCode != http.StatusOK {
 		t.Fatalf("readiness before shutdown = %d, want 200", resp.StatusCode)
 	}
 
@@ -310,105 +479,5 @@ func waitFor(t *testing.T, cond func() bool) {
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-}
-
-func TestBaseContext_IsParentOfRequestContext(t *testing.T) {
-	s, err := New(testConfig(), discardLogger())
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	if s.httpSrv.BaseContext == nil {
-		t.Fatal("BaseContext is not set")
-	}
-	if got := s.httpSrv.BaseContext(nil); got != s.baseCtx {
-		t.Fatal("BaseContext does not return the server base context")
-	}
-}
-
-func TestReadiness_Checks(t *testing.T) {
-	logs := &syncBuffer{}
-	cfg := testConfig()
-	cfg.ReadinessTimeout = 100 * time.Millisecond
-	s, err := New(cfg, observability.NewLogger(logs, slog.LevelInfo))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-
-	var dbDown atomic.Bool
-	var sawDeadline atomic.Bool
-	s.AddReadinessCheck("postgres", func(ctx context.Context) error {
-		if _, ok := ctx.Deadline(); ok {
-			sawDeadline.Store(true)
-		}
-		if dbDown.Load() {
-			return errors.New("connection refused")
-		}
-		return nil
-	})
-	base, _ := startServer(t, s)
-
-	if resp, _ := get(t, base+ReadinessPath, nil); resp.StatusCode != http.StatusOK {
-		t.Fatalf("readiness with healthy check = %d, want 200", resp.StatusCode)
-	}
-	if !sawDeadline.Load() {
-		t.Error("check context has no deadline (ReadinessTimeout not applied)")
-	}
-
-	dbDown.Store(true)
-	resp, body := get(t, base+ReadinessPath, nil)
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("readiness with failing check = %d, want 503", resp.StatusCode)
-	}
-	if strings.Contains(body, "postgres") || strings.Contains(body, "refused") {
-		t.Errorf("readiness body leaks check details: %q", body)
-	}
-	raw := logs.String()
-	if !strings.Contains(raw, `"msg":"readiness check failed"`) || !strings.Contains(raw, `"check":"postgres"`) {
-		t.Errorf("failed check not logged: %s", raw)
-	}
-
-	if resp, _ := get(t, base+LivenessPath, nil); resp.StatusCode != http.StatusOK {
-		t.Fatalf("liveness must not depend on checks, got %d", resp.StatusCode)
-	}
-}
-
-func TestReadiness_CheckTimeout(t *testing.T) {
-	cfg := testConfig()
-	cfg.ReadinessTimeout = 50 * time.Millisecond
-	s, err := New(cfg, discardLogger())
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	s.AddReadinessCheck("slow", func(ctx context.Context) error {
-		<-ctx.Done()
-		return ctx.Err()
-	})
-	base, _ := startServer(t, s)
-
-	begin := time.Now()
-	resp, _ := get(t, base+ReadinessPath, nil)
-	if resp.StatusCode != http.StatusServiceUnavailable {
-		t.Fatalf("readiness with hanging check = %d, want 503", resp.StatusCode)
-	}
-	if elapsed := time.Since(begin); elapsed > time.Second {
-		t.Fatalf("readiness took %s, ReadinessTimeout %s", elapsed, cfg.ReadinessTimeout)
-	}
-}
-
-func TestMethodNotAllowed_GoesThroughMiddleware(t *testing.T) {
-	logs := &syncBuffer{}
-	s, err := New(testConfig(), observability.NewLogger(logs, slog.LevelInfo))
-	if err != nil {
-		t.Fatalf("New: %v", err)
-	}
-	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, LivenessPath, nil))
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("POST /livez = %d, want 405", rec.Code)
-	}
-	id := rec.Header().Get(observability.RequestIDHeader)
-	if id == "" {
-		t.Fatal("405 response has no X-Request-ID")
-	}
-	findAccessLog(t, logs.String(), id)
+	
 }

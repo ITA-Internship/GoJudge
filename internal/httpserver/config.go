@@ -31,6 +31,9 @@ const (
 	DefaultReadinessTimeout  = 2 * time.Second
 )
 
+// maxPort is the largest valid TCP port number.
+const maxPort = 65535
+
 // Config holds the HTTP server settings.
 type Config struct {
 	Addr              string        // listen address, host:port
@@ -55,6 +58,25 @@ func DefaultConfig() Config {
 	}
 }
 
+// durationField links a Config duration to its field name and environment
+// variable. Validate and LoadConfig share this list.
+type durationField struct {
+	name string
+	env  string
+	ptr  *time.Duration
+}
+
+func (c *Config) durationFields() []durationField {
+	return []durationField{
+		{"ReadHeaderTimeout", EnvReadHeaderTimeout, &c.ReadHeaderTimeout},
+		{"ReadTimeout", EnvReadTimeout, &c.ReadTimeout},
+		{"WriteTimeout", EnvWriteTimeout, &c.WriteTimeout},
+		{"IdleTimeout", EnvIdleTimeout, &c.IdleTimeout},
+		{"ShutdownTimeout", EnvShutdownTimeout, &c.ShutdownTimeout},
+		{"ReadinessTimeout", EnvReadinessTimeout, &c.ReadinessTimeout},
+	}
+}
+
 // Validate reports every invalid field in one error.
 func (c Config) Validate() error {
 	var errs []error
@@ -63,20 +85,9 @@ func (c Config) Validate() error {
 		errs = append(errs, err)
 	}
 
-	durations := []struct {
-		name string
-		v    time.Duration
-	}{
-		{"ReadHeaderTimeout", c.ReadHeaderTimeout},
-		{"ReadTimeout", c.ReadTimeout},
-		{"WriteTimeout", c.WriteTimeout},
-		{"IdleTimeout", c.IdleTimeout},
-		{"ShutdownTimeout", c.ShutdownTimeout},
-		{"ReadinessTimeout", c.ReadinessTimeout},
-	}
-	for _, d := range durations {
-		if d.v <= 0 {
-			errs = append(errs, fmt.Errorf("%s must be greater than zero, got %s", d.name, d.v))
+	for _, d := range c.durationFields() {
+		if *d.ptr <= 0 {
+			errs = append(errs, fmt.Errorf("%s must be greater than zero, got %s", d.name, *d.ptr))
 		}
 	}
 
@@ -100,7 +111,7 @@ func validateAddr(addr string) error {
 		return fmt.Errorf("addr %q is not host:port: %w", addr, err)
 	}
 	p, err := strconv.Atoi(port)
-	if err != nil || p < 0 || p > 65535 {
+	if err != nil || p < 0 || p > maxPort {
 		return fmt.Errorf("addr %q has an invalid port", addr)
 	}
 	return nil
@@ -119,18 +130,7 @@ func LoadConfig(lookup LookupFunc) (Config, error) {
 		cfg.Addr = v
 	}
 
-	durations := []struct {
-		env string
-		dst *time.Duration
-	}{
-		{EnvReadHeaderTimeout, &cfg.ReadHeaderTimeout},
-		{EnvReadTimeout, &cfg.ReadTimeout},
-		{EnvWriteTimeout, &cfg.WriteTimeout},
-		{EnvIdleTimeout, &cfg.IdleTimeout},
-		{EnvShutdownTimeout, &cfg.ShutdownTimeout},
-		{EnvReadinessTimeout, &cfg.ReadinessTimeout},
-	}
-	for _, d := range durations {
+	for _, d := range cfg.durationFields() {
 		v, ok := lookup(d.env)
 		if !ok {
 			continue
@@ -140,7 +140,7 @@ func LoadConfig(lookup LookupFunc) (Config, error) {
 			errs = append(errs, fmt.Errorf("%s: %w", d.env, err))
 			continue
 		}
-		*d.dst = parsed
+		*d.ptr = parsed
 	}
 
 	if len(errs) > 0 {
