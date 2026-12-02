@@ -102,6 +102,7 @@ Contribution rules and review responsibilities are described in [CONTRIBUTING.md
 ├── internal/            # Private application and library code
 ├── infra/               # Local infrastructure: k3d cluster, RabbitMQ, PostgreSQL
 ├── pkg/                 # Library code safe to be imported by external applications
+├── web/                 # Frontend: React, TypeScript, Vite, Monaco Editor
 ├── .golangci.yml        # Go linter configuration
 ├── go.mod               # Go module definition
 ├── .gitignore
@@ -122,6 +123,17 @@ go run ./cmd/gojudge
 ```
 
 The server listens on `:8080` by default and exposes `GET /livez` and `GET /readyz`. Configuration, health semantics and shutdown are described in [docs/architecture/http-server.md](docs/architecture/http-server.md).
+
+### Frontend
+
+Frontend lives in [`web/`](web/). It needs Node.js; the version is in [`web/.nvmrc`](web/.nvmrc)
+
+```bash
+cd web
+npm ci # install the exact versions from package-lock.json
+npm run build # type-check and build into web/dist/
+npm run dev # optional: start the server
+```
 
 ## Development Workflow
 
@@ -150,6 +162,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
 | Unit tests | `go test -race -cover ./...` |
 | Dependency checks | `go mod verify`, `go mod tidy` diff, `govulncheck` |
+| Frontend build | `npm ci` and `npm run build` in `web/` |
 
 ## Documentation
 
