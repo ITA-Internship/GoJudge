@@ -102,6 +102,7 @@ Contribution rules and review responsibilities are described in [CONTRIBUTING.md
 ├── internal/            # Private application and library code
 ├── infra/               # Local infrastructure: k3d cluster, RabbitMQ, PostgreSQL
 ├── pkg/                 # Library code safe to be imported by external applications
+├── web/                 # Frontend: React, TypeScript, Vite, Monaco Editor
 ├── .golangci.yml        # Go linter configuration
 ├── go.mod               # Go module definition
 ├── .gitignore
@@ -116,6 +117,17 @@ Contribution rules and review responsibilities are described in [CONTRIBUTING.md
 A local Kubernetes cluster (k3d) with RabbitMQ and PostgreSQL is set up from [infra/README.md](/infra/README.md). It covers the tools you need, the full setup from a clean machine, checks and how to connect to each service.
 
 Application setup is **to be documented** once application code exists.
+
+### Frontend
+
+Frontend lives in [`web/`](web/). It needs Node.js; the version is in [`web/.nvmrc`](web/.nvmrc)
+
+```bash
+cd web
+npm ci # install the exact versions from package-lock.json
+npm run build # type-check and build into web/dist/
+npm run dev # optional: start the server
+```
 
 ## Development Workflow
 
@@ -144,6 +156,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
 | Unit tests | `go test -race -cover ./...` |
 | Dependency checks | `go mod verify`, `go mod tidy` diff, `govulncheck` |
+| Frontend build | `npm ci` and `npm run build` in `web/` |
 
 ## Documentation
 
