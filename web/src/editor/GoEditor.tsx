@@ -1,9 +1,11 @@
-import { isBlank, type BlankPolicy } from './sourceRules'
+import { useEffect, useRef, useState } from 'react'
+import Editor from '@monaco-editor/react'
+import './monacoSetup'
+import { editorOptions } from './editorOptions'
+import { attachSourceGuards } from './sourceGuards'
+import { isBlank, rejectMessage, type BlankPolicy } from './sourceRules'
 
 // Interface between EditorPanel and the Monaco editor component.
-// The component below is a temporary plain-text placeholder: it keeps the panel
-// usable until the Monaco-based implementation (Go highlighting and the input
-// guards of SPEC-F04 FR-05, FR-07, FR-08) replaces it in this file.
 // Keep the props unchanged.
 
 export interface GoEditorProps {
@@ -19,15 +21,33 @@ export interface GoEditorProps {
   onContentChange?: (text: string, blank: boolean) => void
 }
 
-export function GoEditor({ problemId, initialValue, blankPolicy, onContentChange }: GoEditorProps) {
+// Monaco editor for Go (SPEC-F04 FR-01). Input that breaks FR-05, FR-07 or FR-08
+// is rejected by the guards and the reason is shown in an alert.
+export function GoEditor({ problemId, initialValue, maxSourceBytes, blankPolicy, onContentChange }: GoEditorProps) {
+  const [message, setMessage] = useState('')
+  const detachGuards = useRef<(() => void) | null>(null)
+
+  useEffect(() => () => detachGuards.current?.(), [])
+
   return (
-    <textarea
-      aria-label={`Go source for ${problemId}`}
-      defaultValue={initialValue}
-      spellCheck={false}
-      rows={20}
-      cols={80}
-      onChange={(e) => onContentChange?.(e.target.value, isBlank(e.target.value, blankPolicy))}
-    />
+    <div>
+      <Editor
+        height="400px"
+        language="go"
+        path={problemId}
+        defaultValue={initialValue}
+        options={{ ...editorOptions, ariaLabel: `Go source for ${problemId}` }}
+        onMount={(editor) => {
+          detachGuards.current = attachSourceGuards(editor, maxSourceBytes, (reason) =>
+            setMessage(rejectMessage(reason, maxSourceBytes)),
+          )
+          // Report the opening content too, not only later edits (FR-04).
+          const text = editor.getValue()
+          onContentChange?.(text, isBlank(text, blankPolicy))
+        }}
+        onChange={(value = '') => onContentChange?.(value, isBlank(value, blankPolicy))}
+      />
+      {message && <p role="alert">{message}</p>}
+    </div>
   )
 }
