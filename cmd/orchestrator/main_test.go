@@ -8,3 +8,6 @@ func TestGreeting(t *testing.T) {
 		t.Fatalf("greeting() = %q, want = %q", got, defGreeting)
 	}
 }
+func TestMainRuns(t *testing.T) {
+	main()
+}
