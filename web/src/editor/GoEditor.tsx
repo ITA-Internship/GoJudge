@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
-import './monacoSetup'
+import { EDITOR_THEME } from './monacoSetup'
 import { editorOptions } from './editorOptions'
 import { attachSourceGuards } from './sourceGuards'
 import { isBlank, rejectMessage, type BlankPolicy } from './sourceRules'
@@ -30,24 +30,31 @@ export function GoEditor({ problemId, initialValue, maxSourceBytes, blankPolicy,
   useEffect(() => () => detachGuards.current?.(), [])
 
   return (
-    <div>
-      <Editor
-        height="400px"
-        language="go"
-        path={problemId}
-        defaultValue={initialValue}
-        options={{ ...editorOptions, ariaLabel: `Go source for ${problemId}` }}
-        onMount={(editor) => {
-          detachGuards.current = attachSourceGuards(editor, maxSourceBytes, (reason) =>
-            setMessage(rejectMessage(reason, maxSourceBytes)),
-          )
-          // Report the opening content too, not only later edits (FR-04).
-          const text = editor.getValue()
-          onContentChange?.(text, isBlank(text, blankPolicy))
-        }}
-        onChange={(value = '') => onContentChange?.(value, isBlank(value, blankPolicy))}
-      />
-      {message && <p role="alert">{message}</p>}
+    <div className="go-editor">
+      <div className="editor-frame">
+        <Editor
+          height="400px"
+          language="go"
+          theme={EDITOR_THEME}
+          path={problemId}
+          defaultValue={initialValue}
+          options={{ ...editorOptions, ariaLabel: `Go source for ${problemId}` }}
+          onMount={(editor) => {
+            detachGuards.current = attachSourceGuards(editor, maxSourceBytes, (reason) =>
+              setMessage(rejectMessage(reason, maxSourceBytes)),
+            )
+            // Report the opening content too, not only later edits (FR-04).
+            const text = editor.getValue()
+            onContentChange?.(text, isBlank(text, blankPolicy))
+          }}
+          onChange={(value = '') => onContentChange?.(value, isBlank(value, blankPolicy))}
+        />
+      </div>
+      {message && (
+        <p role="alert" className="editor-alert">
+          {message}
+        </p>
+      )}
     </div>
   )
 }

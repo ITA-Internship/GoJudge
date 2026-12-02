@@ -36,7 +36,7 @@ function StubEditor(props: EditorProps) {
 }
 
 vi.mock('@monaco-editor/react', () => ({ default: StubEditor }))
-vi.mock('./monacoSetup', () => ({}))
+vi.mock('./monacoSetup', () => ({ EDITOR_THEME: 'gojudge-dark' }))
 
 const MAX = 100
 

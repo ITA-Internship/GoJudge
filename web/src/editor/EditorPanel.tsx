@@ -59,12 +59,16 @@ export function EditorPanel(props: EditorPanelProps) {
   const state = loaded?.key === requestKey ? loaded.state : null
 
   if (state === null) {
-    return <p role="status">{attempt > 0 ? 'Retrying…' : 'Loading the problem…'}</p>
+    return (
+      <p role="status" className="panel-state panel-loading">
+        {attempt > 0 ? 'Retrying…' : 'Loading the problem…'}
+      </p>
+    )
   }
 
   if (state.kind === 'error') {
     return (
-      <div role="alert">
+      <div role="alert" className="panel-state panel-error">
         <p>The problem could not be loaded.</p>
         <button type="button" onClick={() => setAttempt((n) => n + 1)}>
           Retry
@@ -74,7 +78,7 @@ export function EditorPanel(props: EditorPanelProps) {
   }
 
   return (
-    <section aria-label="Code editor">
+    <section aria-label="Code editor" className="editor-panel">
       {state.noTemplate && (
         <p role="status" className="editor-notice">
           No usable starter template is available for this problem. You can start writing your solution in the empty
