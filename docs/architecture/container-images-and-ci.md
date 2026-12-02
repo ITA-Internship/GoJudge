@@ -1,8 +1,8 @@
-# Container images
+# Container images and CI validation
 
 The repository root [`Dockerfile`](../../Dockerfile) defines reproducible multi-stage builds for the GoJudge API and orchestrator container images (INF-12a).
 
-This setup covers image builds and local verification only. It does not configure container registries, Kubernetes deployment manifests, hosting platforms, or judge-runner images (INF-12b).
+This setup covers image builds, local verification, and CI validation. It does not configure container registries, Kubernetes deployment manifests, hosting platforms, or judge-runner images (INF-12b).
 
 ## Image targets
 
@@ -54,6 +54,27 @@ docker history --no-trunc gojudge-orchestrator:local
 
 ## CI validation
 
-Dependency security checks (`go mod verify`, `go mod tidy` diff, and `govulncheck`) run in [`.github/workflows/security.yml`](../../.github/workflows/security.yml).
+The `images` job in [`.github/workflows/security.yml`](../../.github/workflows/security.yml) runs on every pull request into `main` and every push to `main`. It runs once per target (`api`, `orchestrator`):
 
-*To be completed in the CI part of INF-12a:* document the CI workflow jobs that build `--target api` and `--target orchestrator` and run container-image security checks.
+1. Checks out the repository.
+2. Builds the image with `docker build --target <target>`.
+3. Scans the image with [Trivy](https://github.com/aquasecurity/trivy) through `aquasecurity/trivy-action`, pinned by commit SHA.
+
+Images are used only for validation and are not pushed to any registry.
+
+| Result | Condition |
+|--------|-----------|
+| Fail | The image does not build |
+| Fail | A `HIGH` or `CRITICAL` vulnerability with an available fix is found |
+| Pass | Findings are `LOW` / `MEDIUM`, or have no fix yet |
+
+To fix a failed scan, update the affected component reported by Trivy: the Go version, a module dependency, or the pinned base image digest. The vulnerability database is updated continuously, so a scan can start failing without any code change.
+
+### Run the image scan locally
+
+Build the image first (see [Local build commands](#local-build-commands)), then run:
+
+```bash
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 gojudge-api:local
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0 image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 gojudge-orchestrator:local
+```
