@@ -57,7 +57,7 @@ docker history --no-trunc gojudge-orchestrator:local
 The `images` job in [`.github/workflows/security.yml`](../../.github/workflows/security.yml) runs on every pull request into `main` and every push to `main`. It runs once per target (`api`, `orchestrator`):
 
 1. Checks out the repository.
-2. Builds the image with `docker build --target <target>`.
+2. Builds the image for the target with Docker Buildx (`docker/build-push-action`), reusing layers from the GitHub Actions cache. The cache is scoped per target.
 3. Scans the image with [Trivy](https://github.com/aquasecurity/trivy) through `aquasecurity/trivy-action`, pinned by commit SHA.
 
 The job also generates a SARIF report with the same severity filter and uploads it to GitHub code scanning (Security tab), even when the scan fails.
