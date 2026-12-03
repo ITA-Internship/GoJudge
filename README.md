@@ -6,7 +6,7 @@ GoJudge is a lightweight, LeetCode-style platform where learners solve Go progra
 
 The project is an educational Go backend development internship. Eight interns work in four rotating pairs over 12 weeks to deliver a working MVP while building professional Junior Go Developer skills.
 
-> **Status:** Early planning. The repository currently contains documentation scaffolding only. See [Project Status](#project-status).
+> **Status:** Early development. The repository contains documentation, local infrastructure, structured logging and the HTTP server foundation (health endpoints). Functional features are not implemented yet. See [Project Status](#project-status).
 
 ## Project Goals
 
@@ -98,10 +98,11 @@ Contribution rules and review responsibilities are described in [CONTRIBUTING.md
 │   └── templates/
 │       └── feature-spec-template.md
 ├── cmd/                 # Main applications for this project
-│   └── gojudge/             # Placeholder entry point; replace with real code
+│   └── gojudge/         # API server entry point (see docs/architecture/http-server.md)
 ├── internal/            # Private application and library code
 ├── infra/               # Local infrastructure: k3d cluster, RabbitMQ, PostgreSQL
 ├── pkg/                 # Library code safe to be imported by external applications
+├── web/                 # Frontend: React, TypeScript, Vite, Monaco Editor
 ├── .golangci.yml        # Go linter configuration
 ├── go.mod               # Go module definition
 ├── .gitignore
@@ -115,7 +116,24 @@ Contribution rules and review responsibilities are described in [CONTRIBUTING.md
 
 A local Kubernetes cluster (k3d) with RabbitMQ and PostgreSQL is set up from [infra/README.md](/infra/README.md). It covers the tools you need, the full setup from a clean machine, checks and how to connect to each service.
 
-Application setup is **to be documented** once application code exists.
+### Run the API server
+
+```bash
+go run ./cmd/gojudge
+```
+
+The server listens on `:8080` by default and exposes `GET /livez` and `GET /readyz`. Configuration, health semantics and shutdown are described in [docs/architecture/http-server.md](docs/architecture/http-server.md).
+
+### Frontend
+
+Frontend lives in [`web/`](web/). It needs Node.js; the version is in [`web/.nvmrc`](web/.nvmrc)
+
+```bash
+cd web
+npm ci # install the exact versions from package-lock.json
+npm run build # type-check and build into web/dist/
+npm run dev # optional: start the server
+```
 
 ## Development Workflow
 
@@ -143,6 +161,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | Build | `go build ./...` |
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
 | Unit tests | `go test -race -cover ./...` |
+| Frontend build | `npm ci` and `npm run build` in `web/` |
 | Dependency checks | `go mod verify`, `go mod tidy` diff |
 | Known vulnerabilities | `govulncheck` |
 | Container image (`api`, `orchestrator`) | `docker build` and Trivy image scan |
@@ -159,11 +178,13 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | [infra/README.md](/infra/README.md) | Local infrastructure: cluster, RabbitMQ and PostgreSQL |
 | [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/) | GitHub Issue templates |
 | [.github/pull_request_template.md](.github/pull_request_template.md) | Pull request template |
+| [docs/architecture/logging.md](docs/architecture/logging.md) | Structured logging, request IDs and middleware order |
+| [docs/architecture/http-server.md](docs/architecture/http-server.md) | HTTP server configuration, health endpoints and shutdown |
 
 ## Project Status
 
-- Repository: documentation scaffolding in place.
-- Specifications: none approved yet.
-- Application code: not yet started.
+- Repository: documentation, local infrastructure and the first application code are in place.
+- Specifications: see [specs/features/](specs/features/) for the current status of each specification.
+- Application code: HTTP server with health endpoints (`/livez`, `/readyz`), structured logging and request IDs. No functional or authentication endpoints yet.
 - Local infrastructure: k3d cluster, RabbitMQ and PostgreSQL, see [infra/README.md](/infra/README.md).
-- Application setup and deployment: to be documented.
+- Application setup: see [Run the API server](#run-the-api-server). Deployment: to be documented.
