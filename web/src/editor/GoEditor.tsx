@@ -33,7 +33,7 @@ export function GoEditor({ problemId, initialValue, maxSourceBytes, blankPolicy,
     <div className="go-editor">
       <div className="editor-frame">
         <Editor
-          height="400px"
+          height="100%"
           language="go"
           theme={EDITOR_THEME}
           path={problemId}
