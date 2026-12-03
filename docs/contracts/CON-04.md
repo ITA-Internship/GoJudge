@@ -5,11 +5,11 @@
 | Contract ID | CON-04 |
 | Status | Draft |
 | Owner | Pair C (Sprint 3, S3-01). Sprint 2 draft by Pair A. |
-| Reviewer pair | A pair other than Pair C, named on the S3-01 pull request |
-| Dependent pairs | Pair A (S3-03 F04-01, starter template), Pair D (S3-05 CON-05 Sprint 3 slice), Pair B (CON-02, F07-01) |
+| Reviewer pair | A pair other than Pair C, named on the pull request |
+| Dependent pairs | Pair A (S3-03 F04-01, starter template), Pair D (S3-05 CON-05 Sprint 3 slice), Pair B (CON-02) |
 | GitHub Issue | [#31](https://github.com/ITA-Internship/GoJudge/issues/31) (draft), [#55](https://github.com/ITA-Internship/GoJudge/issues/55) (S3-01) |
 | Blocking decision | DEC-09 (MA-14): **Approved** (mentor decision confirmed 2026-11-27). DEC-08 (MA-03): **Open**, not resolved by DEC-09. |
-| Last updated | 2026-12-02 |
+| Last updated | 2026-12-03 |
 
 > **Draft — DEC-09 applied.** DEC-09 is approved; the mentor decision was confirmed on 2026-11-27 (MA-14). The four approved choices are recorded in section 6. This contract is **not Approved**. DEC-09 does **not** decide DEC-08 (isolation mechanism), DEC-02 or any other judge isolation decision. Values marked **Stated** come from an approved or merged source that is named next to them. Values marked **Proposed** are suggestions for review and are not decided. Everything else is an open question (section 8). Conditions for final approval are listed in section 9.
 
@@ -71,7 +71,7 @@ This table lists the parts of a problem and who uses them. It defines content, n
 
 | Part | Required | Used by | Status |
 |------|----------|---------|--------|
-| ID | Yes | F02, F03, F06 (`problem_id`), F08, CON-05 | **Proposed:** UUID, so that it matches `submissions.problem_id` in CON-05 (preliminary, PR #40) and the examples in SPEC-F06 and SPEC-F08. Closes CON-05 `C05-OQ-21` (PR #40) when agreed. |
+| ID | Yes | F02, F03, F06 (`problem_id`), F08, CON-05 | **Proposed:** UUID, so that it matches `submissions.problem_id` in CON-05 (preliminary, merged on `main` via PR #46) and the examples in SPEC-F06 and SPEC-F08. Closes CON-05 `C05-OQ-21` when agreed. |
 | Title | Yes, non-empty | F02-02, F03-01, SPEC-F08 (`problem_title`) | Stated (F02-02 lists the title). Maximum length: C04-OQ-01. |
 | Difficulty | Yes | F02-02, F11 | Stated (F02-02). **Proposed:** a numeric rating (integer), so that the catalogue can sort and filter by range. Allowed range: C04-OQ-02. |
 | Statement | Yes | F03-01 | Stated (F03-01). Text format (plain text or Markdown) and rendering rules: C04-OQ-03. |
@@ -126,7 +126,7 @@ The examples are illustrative. The package name and the required signature are p
 | # | Value | Status |
 |---|-------|--------|
 | T-05 | One Go source file, as UTF-8 text without NUL (U+0000), with `\n` line endings. | **Proposed** (matches SPEC-F06 single-file and NUL rules; line-ending handling aligns with SPEC-F04 OQ-14) |
-| T-06 | Maximum size: the same limit as `source_code` (SPEC-F04 OQ-09, SPEC-F06 OQ-04, CON-05 `C05-OQ-23` in PR #40), so that a template can always be submitted unchanged. | **Proposed** |
+| T-06 | Maximum size: the same limit as `source_code` (SPEC-F04 OQ-09, SPEC-F06 OQ-04, CON-05 `C05-OQ-23`), so that a template can always be submitted unchanged. | **Proposed** |
 | T-07 | When provided, the template must compile together with the problem's test suite, so that submitting it unchanged gives a test verdict (normally `WRONG_ANSWER`), not `COMPILATION_ERROR`. | **Proposed.** Checked by F09-02 before publishing (C04-OQ-06); optionality per section 3.2 stands. |
 | T-08 | The template contains no part of any hidden test, and no hint derived from hidden content. | **Stated as a visibility rule** (V-02). |
 | T-09 | The template is one Go file in the problem's fixed package that declares the required symbol(s) of the submission contract (section 3.4). | **Stated** (DEC-09 6.3 B) |
@@ -149,7 +149,7 @@ The examples are illustrative. The package name and the required signature are p
 | V-07 | Sample tests and their results may be shown to the learner, including inputs, expected outputs and the program output, bounded by the output limit (`OUTPUT_LIMIT_EXCEEDED`, CON-01 §2). | **Stated** (MVP proposal F05: "per-case feedback") |
 | V-08 | A compilation error message may be shown to the learner only if it cannot contain hidden test code. Under DEC-09 6.2 B the hidden test files are compiled together with the learner's file, so a raw compiler message can contain hidden test code. | **Proposed.** C04-OQ-10. |
 | V-09 | An administrator may view and download hidden test assets only through administrator-only endpoints. | **Stated** (F09-01, F09-02) |
-| V-10 | The data in the `results` table (CON-05 §3.4, preliminary PR #40) that a learner may see follows V-11. Data that may contain hidden content is never placed in a learner-facing response. | Stated rule; storage is CON-05 `C05-OQ-26` (PR #40). |
+| V-10 | The data in the `results` table (CON-05 §3.4, preliminary, merged on `main` via PR #46) that a learner may see follows V-11. Data that may contain hidden content is never placed in a learner-facing response. | Stated rule; storage is CON-05 `C05-OQ-26`. |
 | V-11 | **Learner-visible feedback after a submission.** Of the evaluation results of a submission, a learner-facing response (F06, F08) contains only (1) the CON-01 verdict and (2) the permitted test counts: the number of passed hidden tests and the total number of hidden tests. The only exception is filtered compilation diagnostics, if permitted under V-08 / C04-OQ-10. Counting rules: C04-OQ-13, C04-OQ-14. | **Stated** (DEC-09 6.4 B) |
 | V-12 | **Never learner-visible:** hidden-test content, hidden test names, inputs, expected outputs, and unfiltered execution diagnostics (stdout, stderr, raw `go test` output, panic messages, stack traces and raw compiler output). | **Stated** (DEC-09 6.4 B; Product Backlog decision register, DEC-09) |
 
@@ -293,7 +293,7 @@ C04-OQ-09 depends on DEC-08, which is decided by the mentor (MA-03). DEC-09 appr
 | Dependent pair | Agreed? | Recorded on | Date |
 |----------------|---------|-------------|------|
 | Pair A | No | — | — |
-| Pair B | No | — | — |
+| Pair B | Yes | S3-01 pull request review | 2026-12-03 |
 | Pair D | No | — | — |
 
 *Note: each dependent pair agrees with the terms listed for its work in section 7, on the S3-01 pull request (CONTRIBUTING §5.2). TST-01 (optional S3-10) has no assigned pair yet; that pair records agreement when assigned. Agreement does not mark this contract Approved (section 9).*
@@ -307,3 +307,4 @@ C04-OQ-09 depends on DEC-08, which is decided by the mentor (MA-03). DEC-09 appr
 | 2026-11-22 | First draft for Sprint 2 (issue #31) | Pair A |
 | 2026-11-24 | Proposed a numeric difficulty rating (C04-OQ-02, option C); added Go dependency/offline build question (C04-OQ-12), SPK-05 ConfigMap size constraint (C04-OQ-11), missing backlog dependents (SPEC-F09, TST-01), synced merged CON-02/F06/F08 refs vs CON-05 PR #40, and resolved T-07/V-05/F04 cross-ref gaps | Pair A |
 | 2026-12-02 | Applied DEC-09 (approved; mentor decision confirmed 2026-11-27, MA-14): 6.1 A, 6.2 B, 6.3 B, 6.4 B. Added P-11 to P-13, section 3.4, V-11, V-12, section 7.1, C04-OQ-13 and C04-OQ-14; updated P-07, T-09, T-10, V-05, V-08, V-10, C04-OQ-10, C04-OQ-11; moved pair assignments to Sprint 3 and updated the agreement record. Status stays Draft. | Pair C |
+| 2026-12-03 | Review fixes: CON-05 references point to PR #46 (merged on `main`); Pair B dependency in the metadata aligned with section 7; Pair B agreement recorded. | Pair C |
