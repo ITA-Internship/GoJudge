@@ -26,7 +26,7 @@ type Config struct {
 	DSN               string
 	MaxConns          int32
 	MinConns          int32
-	MaxConnLifeTime   time.Duration
+	MaxConnLifetime   time.Duration
 	MaxConnIdleTime   time.Duration
 	HealthCheckPeriod time.Duration
 	ConnectTimeout    time.Duration
@@ -46,7 +46,7 @@ func NewPool(ctx context.Context, cfg Config) (*pgxpool.Pool, error) {
 
 	poolCfg.MaxConns = cfg.MaxConns
 	poolCfg.MinConns = cfg.MinConns
-	poolCfg.MaxConnLifetime = cfg.MaxConnLifeTime
+	poolCfg.MaxConnLifetime = cfg.MaxConnLifetime
 	poolCfg.MaxConnIdleTime = cfg.MaxConnIdleTime
 	poolCfg.HealthCheckPeriod = cfg.HealthCheckPeriod
 
@@ -73,8 +73,8 @@ func applyDefaults(cfg *Config) {
 	if cfg.MinConns <= 0 {
 		cfg.MinConns = defaultMinConns
 	}
-	if cfg.MaxConnLifeTime <= 0 {
-		cfg.MaxConnLifeTime = defaultMaxConnLifetime
+	if cfg.MaxConnLifetime <= 0 {
+		cfg.MaxConnLifetime = defaultMaxConnLifetime
 	}
 	if cfg.MaxConnIdleTime <= 0 {
 		cfg.MaxConnIdleTime = defaultMaxConnIdleTime
