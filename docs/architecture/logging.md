@@ -36,6 +36,7 @@ Example access-log line:
 | `status` | int | HTTP response status code. |
 | `duration_ms` | int | Time spent handling the request, in milliseconds. |
 | `request_id` | string | The request ID (see below). |
+| `reason_code` | string | Fixed code describing why authentication failed (never contains token or parser details). |
 
 Handlers may add other structured fields (for example `component`), provided they follow the rules below. Add any new field to this table in the same pull request.
 
