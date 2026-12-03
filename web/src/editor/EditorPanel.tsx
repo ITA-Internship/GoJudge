@@ -51,6 +51,14 @@ export function EditorPanel(props: EditorPanelProps) {
           : { kind: 'ready', initialValue: '', noTemplate: true },
       })
     })
+      .catch(() => {
+        // loadProblemOnce reports failures as a result and does not reject.
+        // This only catches an unexpected error in the code above, and shows
+        // the same error state with manual retry (FR-13).
+        if (active) {
+          setLoaded({ key: requestKey, state: { kind: 'error' } })
+        }
+      })
     return () => {
       active = false
     }
