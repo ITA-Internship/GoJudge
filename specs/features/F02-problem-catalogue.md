@@ -8,7 +8,7 @@
 |-------|-------|
 | Feature ID | F02 |
 | Title | Problem catalogue |
-| Status | Draft |
+| Status | In Review |
 | Responsible pair | Pair C |
 | Reviewer pair | *Pair X (not Pair C)* |
 | GitHub Issue | [#61](https://github.com/ITA-Internship/GoJudge/issues/61) |
@@ -37,7 +37,7 @@ The F02 backlog items split this feature as follows (product backlog §4.4):
 | Item | Content | Covered by this spec |
 |------|---------|----------------------|
 | F02-01 | Problem persistence and published-status filter | Yes |
-| F02-02 | Catalogue list endpoint (title, difficulty); solved state returned as `unknown` until F02-04 | Yes (behaviour; exact API shape depends on CON-03, §7.1) |
+| F02-02 | Catalogue list endpoint (title, difficulty); solved state returned as `unknown` until F02-04 | Yes (behaviour only). F02-02 is not in Sprint 3 (`sprint-03.md`); its API questions (§11) block F02-02, not this spec or F02-01. |
 | F02-03 | Catalogue UI (React list) | Yes (behaviour only) |
 | F02-04 | Solved state populated from the learner's submissions | Boundary only: this spec fixes that solved state is `unknown` until F02-04. The calculation is not specified here. |
 
@@ -155,9 +155,9 @@ The F02 backlog items split this feature as follows (product backlog §4.4):
 
 | Method | Path | Purpose | Auth required |
 |--------|------|---------|---------------|
-| GET | *To be defined in CON-03 (§11)* | List published problems | *Open question (§11)* |
+| GET | *To be defined in CON-03 (OQ-01)* | List published problems | *Open question (OQ-02)* |
 
-**Request schema:** No parameters. Filtering is F11 and out of scope. Pagination and sorting are open questions (§11).
+**Request schema:** No parameters. Filtering is F11 and out of scope. Pagination and sorting are open questions (OQ-03, OQ-04).
 
 **Response schema (logical; the exact JSON belongs to CON-03):**
 
@@ -171,9 +171,9 @@ Logical fields used by the catalogue (CON-04 §3.2). Types, constraints and colu
 
 | Field | Meaning | Source |
 |-------|---------|--------|
-| ID | Problem identifier (Proposed: UUID) | CON-04 §3.2 |
-| Title | Non-empty text (maximum length: C04-OQ-01) | CON-04 §3.2 |
-| Difficulty | Required (value set: C04-OQ-02) | CON-04 §3.2 |
+| ID | Problem identifier (Proposed: UUID; OQ-07) | CON-04 §3.2 |
+| Title | Non-empty text (maximum length: OQ-06, C04-OQ-01) | CON-04 §3.2 |
+| Difficulty | Required (value set: OQ-05, C04-OQ-02) | CON-04 §3.2 |
 | Status | `draft` or `published` | CON-04 P-05 |
 
 Solved state is not stored in `problems`. It is derived per learner in F02-04.
@@ -197,15 +197,15 @@ Not changed by this feature. The catalogue reads the `draft` / `published` statu
 | Problem unpublished between two requests | Absent from the next response (AC-04) |
 | Problem unpublished after its details link was rendered | Handled by F03 (problem details); not by F02 |
 | Duplicate titles | Allowed; entries are told apart by ID |
-| Request timeout | UI shows the error state (FR-10); timeout value per INF-07 defaults |
+| Request timeout | The API is bounded by the server write timeout (`GOJUDGE_HTTP_WRITE_TIMEOUT`, 15s, `docs/architecture/http-server.md`). The UI shows the error state (FR-10). A UI-side timeout is OQ-09. |
 
 ---
 
 ## 9. Security Considerations *(Required)*
 
-- [ ] **Authentication:** Open question (§11). F02-04 needs the caller's identity, so the catalogue likely requires an authenticated caller (F01).
+- [ ] **Authentication:** Open question (OQ-02). F02-04 needs the caller's identity, so the catalogue likely requires an authenticated caller (F01).
 - [ ] **Authorisation:** Every learner sees the same list of published problems. Drafts are never visible through the catalogue (FR-02). Admin views of drafts belong to F09.
-- [ ] **Input validation:** The request has no parameters in this spec. If pagination or sorting parameters are added (§11), they are validated by the API.
+- [ ] **Input validation:** The request has no parameters in this spec. If pagination or sorting parameters are added (OQ-03, OQ-04), they are validated by the API.
 - [ ] **Sensitive data:** Entries contain no hidden content and no problem content beyond FR-03 (FR-06, CON-04 V-02). Titles are untrusted text and are rendered as plain text in the UI.
 - [ ] **Execution isolation:** Not applicable: the catalogue runs no learner code.
 
@@ -222,3 +222,56 @@ Not changed by this feature. The catalogue reads the `draft` / `published` statu
 | AC-05 | Unit (F02-01, F02-02) + UI test (F02-03) | Empty repository → empty list, empty message | Yes |
 | AC-06 | Unit (F02-01, F02-02) + UI test (F02-03) | Repository error → error response, no list; UI error state | Yes |
 | AC-07 | Integration (F02-02) | Response searched for test names and inputs of a fixture with hidden tests (CON-04 §5.2) | Yes |
+
+---
+
+## 11. Dependencies and Open Questions *(Required)*
+
+**Related features:**
+
+- F01 – Accounts and access: caller identity and the `401` error envelope (F01 FR-10, §7.1). Needed by F02-04 and by OQ-02.
+- F03 – Problem details: the catalogue entry links to the details page by problem ID (FR-04, FR-09). The behaviour for a problem unpublished after the list was shown belongs to F03.
+- F04 / F06 – Editor and submission: use the same problem ID (`problem_id`).
+- F08 – Submission history: the empty-history page links to the catalogue (F08 FR-18).
+- F09 – Problem administration: sets the `draft` / `published` status that the catalogue reads.
+- F11 – Catalogue filters: excluded from the committed MVP; not covered here.
+
+**Open questions:**
+
+None of these questions blocks approval of this specification or F02-01 (published-only persistence). Each one blocks the later item named in the "Blocks" column.
+
+| # | Question | Owner | Blocks | Proposed default | Status |
+|---|----------|-------|--------|------------------|--------|
+| OQ-01 | Endpoint path and exact JSON schema of the catalogue response. | Pair C, CON-03 owner | F02-02 | `GET /api/v1/problems`, consistent with `/api/v1/submissions` (SPEC-F06); entries as in §7.1 | Open |
+| OQ-02 | Does the catalogue require an authenticated caller? | Pair C, Mentor | F02-02 | Yes, any authenticated role (F01 FR-10, `401`); F02-04 needs the caller's identity anyway | Open |
+| OQ-03 | Order of entries in the list. | Pair C, Mentor | F02-02 | No default; the backlog states no order | Open |
+| OQ-04 | Is the list paginated? | Pair C, Mentor | F02-02 | No pagination in the MVP; the full published list is returned | Open |
+| OQ-05 | Allowed difficulty values (CON-04 C04-OQ-02). | Mentor | CON-05 §5.8 column type | Integer rating 800–3500 in steps of 100 (C04-OQ-02 proposed default) | Open |
+| OQ-06 | Maximum title length (CON-04 C04-OQ-01). | Pair C, Pair D | CON-05 §5.8 column constraint | 120 characters (C04-OQ-01 proposed default) | Open |
+| OQ-07 | Problem ID type (CON-04 §3.2; closes CON-05 C05-OQ-21). | Pair C, Pair D | CON-05 §5.8 | UUID (CON-04 §3.2 proposed) | Open |
+| OQ-08 | Solved-state values after F02-04, and the definition of "solved". | Mentor, F02-04 owner | F02-04 | `solved` when the learner has at least one `ACCEPTED` submission (CON-01), otherwise `unsolved` | Open |
+| OQ-09 | Client-side timeout for loading the catalogue in the UI. | F02-03 owner | F02-03 | Not set here | Open |
+
+**Blockers:**
+
+- For this specification: none.
+- For F02-01 (S3-08): approval of this specification, agreement on CON-05 §5.8 (`problems`, catalogue fields only) and the INF-05 data-access layer (S3-06).
+- For F02-02 / F02-03: OQ-01 to OQ-04 and OQ-09, and CON-03. Not scheduled in Sprint 3.
+
+---
+
+## 12. Review and Approval *(Required)*
+
+| Role | Name or pair | Date | Outcome |
+|------|--------------|------|---------|
+| Author | Pair C | 2026-12-03 | Submitted |
+| Reviewer | *Pair X* | *YYYY-MM-DD* | *Approved / Changes requested* |
+
+**Approval checklist:**
+
+- [ ] Acceptance criteria are unambiguous and numbered.
+- [ ] Every required contract is defined and agreed.
+- [ ] Every acceptance criterion has a verification entry.
+- [ ] Security considerations are documented.
+- [ ] No critical open questions remain.
+- [ ] Reviewer is from a different pair.
