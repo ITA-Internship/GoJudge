@@ -60,6 +60,8 @@ The `images` job in [`.github/workflows/security.yml`](../../.github/workflows/s
 2. Builds the image with `docker build --target <target>`.
 3. Scans the image with [Trivy](https://github.com/aquasecurity/trivy) through `aquasecurity/trivy-action`, pinned by commit SHA.
 
+The job also generates a SARIF report with the same severity filter and uploads it to GitHub code scanning (Security tab), even when the scan fails.
+
 Images are used only for validation and are not pushed to any registry.
 
 | Result | Condition |
