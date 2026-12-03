@@ -10,7 +10,7 @@
 | Title | Problem catalogue |
 | Status | In Review |
 | Responsible pair | Pair C |
-| Reviewer pair | *Pair X (not Pair C)* |
+| Reviewer pair | Pair A |
 | GitHub Issue | [#61](https://github.com/ITA-Internship/GoJudge/issues/61) |
 | Last updated | 2026-12-03 |
 
@@ -265,7 +265,7 @@ None of these questions blocks approval of this specification or F02-01 (publish
 | Role | Name or pair | Date | Outcome |
 |------|--------------|------|---------|
 | Author | Pair C | 2026-12-03 | Submitted |
-| Reviewer | *Pair X* | *YYYY-MM-DD* | *Approved / Changes requested* |
+| Reviewer | *Pair A* | *YYYY-MM-DD* | *Approved / Changes requested* |
 
 **Approval checklist:**
 
