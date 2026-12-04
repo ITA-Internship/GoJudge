@@ -160,9 +160,9 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 |-----|--------------|
 | Build | `go build ./...` |
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
-| Unit tests | `go test -race -cover ./...` |
+| Unit tests | `go test -race -cover ./...`, frontend `npm run test:coverage`, SonarQube scan |
 | Dependency checks | `go mod verify`, `go mod tidy` diff, `govulncheck` |
-| Frontend build | `npm ci` and `npm run build` in `web/` |
+| Frontend build | `npm ci`, `npm run lint`, `npm test` and `npm run build` in `web/` |
 
 ## Documentation
 
