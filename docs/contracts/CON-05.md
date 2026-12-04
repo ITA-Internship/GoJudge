@@ -37,10 +37,12 @@
 ## 2. Database Conventions (PostgreSQL)
 
 - **Naming:** `snake_case`; plural table names (`users`, `roles`, `submissions`, `results`); foreign keys formatted as `<singular_table>_id`.
-- **Primary Keys:** `UUID` (`NOT NULL`). Generation strategy (DB-side `gen_random_uuid()` v4 vs. Go-side `UUIDv7`) is deferred to `C05-OQ-04` (`INF-05`).
+- **Primary Keys:** `UUID` (`NOT NULL`). Generation strategy (DB-side `gen_random_uuid()` v4 vs. Go-side `UUIDv7`) is `C05-OQ-04`; proposed resolution: DB-side (decision D-2, section 5.4).
+  - **Exception (`roles`):** text natural key `name` instead of `UUID` (decision D-1, section 5.3).
 - **Timestamps:** `TIMESTAMPTZ` stored in UTC. Standard audit columns: `created_at TIMESTAMPTZ NOT NULL DEFAULT now()` and `updated_at TIMESTAMPTZ NOT NULL DEFAULT now()`.
   - **`updated_at` policy:** Updated explicitly by the application on `UPDATE` queries (no DB triggers).
   - **Exception (`results`):** `results` is immutable (*first terminal write wins*) and has `created_at` only (no `updated_at`).
+  - **Exception (`roles`):** never updated by the application, so `created_at` only (section 5.3).
 - **Enums:** `TEXT NOT NULL` with explicit `CHECK (...)` constraints instead of native PostgreSQL `ENUM` types.
   - **Exception (`submissions.verdict`):** nullable `TEXT`, because `CON-01` requires the verdict to be `null` while the state is `QUEUED` or `RUNNING`. Allowed values are checked together with `state` by `submissions_state_verdict_chk` (section 3.3).
 - **Unresolved Constraints:** Any field type, length, or `ON DELETE` policy dependent on unfinalized specs is explicitly recorded in Section 4 (`Open Questions`).
@@ -54,33 +56,13 @@
 
 Local user record provisioned on the first authenticated request (`SPEC-F01` FR-08, §7.2). Gives `submissions` (3.3) and dependent features (`F06`, `F08`, `F09`, `F10`) a stable internal UUID independent of the external identity provider.
 
-| Field | Type | Nullable | Default | Constraints / Description |
-|---|---|---|---|---|
-| `id` | `UUID` | NO | — (see `C05-OQ-04`) | Primary key. Referenced by `submissions.user_id`. |
-| `auth_subject` | `TEXT` | NO | — | `UNIQUE`. Identity provider subject (`sub` claim, `SPEC-F01` FR-08). `CHECK (char_length(auth_subject) BETWEEN 1 AND 255)`. Immutable once created; never exposed in API responses (`SPEC-F01` §7.1). |
-| `email` | `TEXT` | **YES** | `NULL` | Email from IdP claim (`SPEC-F01` §7.2). Empty or `> 320` chars treated as `NULL` on insert and left unchanged on refresh. `CHECK (email IS NULL OR char_length(email) BETWEEN 1 AND 320)`. Uniqueness constraint: `C05-OQ-03`. |
-| `display_name` | `TEXT` | **YES** | `NULL` | Trimmed display name from IdP claim (`SPEC-F01` §7.2; empty after trim treated as `NULL`, truncated to 100 chars). `CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 1 AND 100)`. |
-| `role` | `TEXT` | NO | `'learner'` | PostgreSQL is the authoritative source of application roles and permissions (mentor-approved SPEC-F01 OQ-1 / C05-OQ-01). The physical representation—inline here or normalized through `role_id` → `roles.id`—remains open in `C05-OQ-01` and `C05-OQ-03`. JWT role claims alone do not grant privileges. |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Time the local user record was provisioned. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Set by the application on every `UPDATE` (section 2), e.g. when refreshing `email`/`display_name` or designating an administrator (`SPEC-F01` FR-15). |
-
-**Provisioning rule (`SPEC-F01` §6, AC-04, AC-05):**
-- Concurrent first requests for the same `auth_subject` must be idempotent: insert via `INSERT INTO users (...) VALUES (...) ON CONFLICT (auth_subject) DO NOTHING`, followed by `SELECT` by `auth_subject` to return the single existing `users.id`.
-- Account deletion is out of scope in `SPEC-F01` §3 (affects `ON DELETE` policy in `C05-OQ-22`).
+> **Superseded by section 5.2.** The fields, types, constraints and data-access rules of `users` are defined **only** in the Sprint 3 slice: table in 5.2, reference DDL in 5.5, provisioning and profile operations in 5.6. This section keeps no separate table, so there is one definition per entity.
 
 ### 3.2 `roles` *(Owner: Yevhen)*
 
-Provisional reference table for system roles (`SPEC-F01` FR-06: `learner` and `administrator`).
+Reference table for the system roles of `SPEC-F01` FR-06 (`learner` and `administrator`).
 
-> **Modeling status (`C05-OQ-01`, `C05-OQ-03`):** PostgreSQL is the approved source of application roles and permissions; JWT role claims alone are not authoritative. The physical representation—inline `users.role` or a foreign key `users.role_id → roles.id`—and related table details remain open for CON-05 agreement under `SPEC-F01` OQ-9.
-
-| Field | Type | Nullable | Default | Constraints / Description |
-|---|---|---|---|---|
-| `id` | `UUID` | NO | — (see `C05-OQ-04`) | Primary key. |
-| `name` | `TEXT` | NO | — | `UNIQUE`. Allowed role names per `SPEC-F01` FR-06: `CHECK (name IN ('learner', 'administrator'))`. |
-| `description` | `TEXT` | **YES** | `NULL` | Optional human-readable role description. |
-| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Time the role record was created. |
-| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Set by the application on every `UPDATE` (section 2). |
+> **Superseded by section 5.3.** The fields, key and seed rows of `roles` are defined **only** in 5.3 and in the reference DDL in 5.5 (`name TEXT PRIMARY KEY`, no `id`, no `updated_at`; decision D-1 in 5.4). The earlier preliminary table (UUID `id`, `name UNIQUE`, `updated_at`) is withdrawn and must not be used by `F01-01` or `INF-05`.
 
 ### 3.3 `submissions` *(Owner: Yulia)*
 
@@ -208,7 +190,7 @@ The slice contains only what Sprint 3 work needs. Anything not listed here keeps
 
 ### 5.2 `users`
 
-Unchanged from 3.1 except where a decision in 5.4 makes it concrete. Matches `SPEC-F01` §7.2.
+The only definition of `users` (section 3.1 points here). Matches `SPEC-F01` §7.2.
 
 | Field | Type | Nullable | Default | Constraints |
 |---|---|---|---|---|
@@ -220,7 +202,23 @@ Unchanged from 3.1 except where a decision in 5.4 makes it concrete. Matches `SP
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | — |
 | `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Set by the application on every `UPDATE` (section 2). |
 
-Trimming, truncation and "empty or too long → `NULL` / unchanged" rules for `email` and `display_name` are applied by the API before writing (`SPEC-F01` §7.2, §8). The `CHECK` constraints are the last line of defence: a value that breaks them is a bug, not a user error.
+**Profile claim rules.** The API turns each token claim into either a usable value or "no usable value" before writing. "No usable value" is passed to the database as `NULL`.
+
+| Claim | `email` | `display_name` |
+|---|---|---|
+| Missing | No usable value | No usable value |
+| Empty (for `display_name`: empty after trimming leading and trailing whitespace) | No usable value | No usable value |
+| Too long | Longer than 320 characters: no usable value | Trimmed, then truncated to 100 characters: **usable** |
+| Otherwise | Usable as is | Usable after trimming |
+
+| Case | Effect of "no usable value" |
+|---|---|
+| New user (U-1) | The column is stored as `NULL`. |
+| Existing user (U-2) | The **stored value is kept** — for both `email` and `display_name`. A claim can replace a stored value, but never clears it back to `NULL`. |
+
+`SPEC-F01` §7.2 states "stored value unchanged on refresh" for `email` only; for `display_name` it is silent. This contract applies the same rule to both fields, so a temporarily missing claim cannot erase a profile field (review comment on PR #69). It does not change `SPEC-F01`.
+
+The `CHECK` constraints are the last line of defence: a value that breaks them is a bug in the API, not a user error.
 
 ### 5.3 `roles`
 
@@ -286,8 +284,8 @@ These are the operations `INF-05` provides for `F01-01`. Names of Go functions a
 
 | # | Operation | Behaviour | Source |
 |---|---|---|---|
-| U-1 | Provision user | `INSERT INTO users (auth_subject, email, display_name) VALUES ($1, $2, $3) ON CONFLICT (auth_subject) DO NOTHING;` then always `SELECT id, email, display_name, role FROM users WHERE auth_subject = $1;`. Concurrent first requests return the same row; a conflict is never an error. The role is never taken from input: new rows get the default `learner`. | `SPEC-F01` FR-08, AC-04, AC-05, §6 |
-| U-2 | Refresh profile | `UPDATE users SET email = $2, display_name = $3, updated_at = now() WHERE id = $1 AND (email IS DISTINCT FROM $2 OR display_name IS DISTINCT FROM $3);`. The API computes `$2`/`$3` with the §7.2 rules (an invalid claim keeps the stored value). Never changes `role` or `auth_subject`. | `SPEC-F01` §6, §8 |
+| U-1 | Provision user | `$2`/`$3` follow the claim rules in 5.2 (`NULL` = no usable value). `INSERT INTO users (auth_subject, email, display_name) VALUES ($1, $2, $3) ON CONFLICT (auth_subject) DO NOTHING;` then always `SELECT id, email, display_name, role FROM users WHERE auth_subject = $1;`. Concurrent first requests return the same row; a conflict is never an error. The role is never taken from input: new rows get the default `learner`. | `SPEC-F01` FR-08, AC-04, AC-05, §6 |
+| U-2 | Refresh profile | `UPDATE users SET email = COALESCE($2, email), display_name = COALESCE($3, display_name), updated_at = now() WHERE id = $1 AND (($2::text IS NOT NULL AND email IS DISTINCT FROM $2) OR ($3::text IS NOT NULL AND display_name IS DISTINCT FROM $3));`. `$2`/`$3` are the claim values after the rules in 5.2, `NULL` = no usable value. `COALESCE` keeps the stored value when the claim is not usable; the `WHERE` condition skips the write (and `updated_at`) when nothing changes. Never changes `role` or `auth_subject`. | `SPEC-F01` §6, §8; 5.2 |
 | U-3 | Read own profile and role | `SELECT id, email, display_name, role FROM users WHERE id = $1;`. `auth_subject` is never selected for an API response. | `SPEC-F01` FR-13, FR-14, AC-13 |
 
 Every database error is returned to the caller as an error (the API maps it to `503`, `SPEC-F01` AC-16). No operation returns a partial or default user on failure.
@@ -334,3 +332,4 @@ A step counts as agreed when every pair marked "Pending" in its column has recor
 | Date | Change | Author |
 |---|---|---|
 | 2026-12-02 | Added section 5 (Sprint 3 slice), step 1: `users` and `roles` decisions D-1…D-4, reference DDL, `F01-01` data-access operations, step 2 placeholder for `problems`, agreement record. Marked `C05-OQ-01`…`04` as having proposed resolutions. | Pair D (Yulia) |
+| 2026-12-04 | Review of PR #69: sections 3.1 and 3.2 now point to 5.2 and 5.3 (one definition per entity; the preliminary `roles` table with UUID `id` is withdrawn); `roles` exceptions added to section 2; profile claim rules added to 5.2 (a missing, empty or too-long claim keeps the stored value for both `email` and `display_name`); U-2 rewritten with `COALESCE`; reference DDL re-checked on PostgreSQL 17.11. | Pair D (Yulia) |
