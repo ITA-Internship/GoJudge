@@ -1,0 +1,8 @@
+{
+  "id": "b8d4e7f2-1a6c-4e95-8c3b-2f9a6d0e5b17",
+  "title": "Sum Handler",
+  "difficulty": 900,
+  "package": "sumhandler",
+  "symbol": "func NewHandler() http.Handler",
+  "limits": {"timeMs": 2000, "memoryMb": 256}
+}
