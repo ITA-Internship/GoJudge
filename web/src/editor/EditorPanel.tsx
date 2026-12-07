@@ -13,6 +13,10 @@ type LoadedState =
 
 export interface EditorPanelProps {
   problemId: string
+  /**
+   * Must be a stable reference (a module-level function or useCallback). A new
+   * function on every render restarts the load effect and reloads forever.
+   */
   loadProblem: LoadProblem
   /** SPEC-F04 OQ-13 */
   timeoutMs: number

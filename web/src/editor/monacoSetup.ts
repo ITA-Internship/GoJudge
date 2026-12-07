@@ -1,9 +1,24 @@
 // Monaco is bundled from npm, not loaded from a CDN (SPEC-F04 FR-03)
-// Only the core editor, its editing features and the Go syntax definition are
-// registered: no other languages and no language server (FR-01, FR-03)
+// Only the core editor, the plain editing features below and the Go syntax
+// definition are registered: no other languages and no language server (FR-01, FR-03)
+// Hover, suggestions, formatting, links and drop/paste providers are left out,
+// so their code is not bundled either
 
 import * as monaco from 'monaco-editor/editor'
-import 'monaco-editor/features/register.all'
+import 'monaco-editor/features/bracketMatching/register'
+import 'monaco-editor/features/clipboard/register'
+import 'monaco-editor/features/codicon/register'
+import 'monaco-editor/features/comment/register'
+import 'monaco-editor/features/contextmenu/register'
+import 'monaco-editor/features/cursorUndo/register'
+import 'monaco-editor/features/find/register'
+import 'monaco-editor/features/indentation/register'
+import 'monaco-editor/features/lineSelection/register'
+import 'monaco-editor/features/linesOperations/register'
+import 'monaco-editor/features/multicursor/register'
+import 'monaco-editor/features/smartSelect/register'
+import 'monaco-editor/features/wordHighlighter/register'
+import 'monaco-editor/features/wordOperations/register'
 import 'monaco-editor/languages/definitions/go/register'
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker'
 import { loader } from '@monaco-editor/react'
@@ -46,4 +61,3 @@ monaco.editor.defineTheme(EDITOR_THEME, {
   },
 })
 
-export { monaco }
