@@ -48,7 +48,10 @@ func (r *UserRepository) ProvisionUser(ctx context.Context, authSubject string, 
 	}
 
 	return UserProfile{
-		ID: row.ID,
+		ID:          row.ID,
+		Email:       row.Email,
+		DisplayName: row.DisplayName,
+		Role:        row.Role,
 	}, nil
 }
 

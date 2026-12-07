@@ -39,7 +39,18 @@ Optional flags:
 
 ---
 
-## 3. Running Tests
+## 3. Code Generation (`sqlc`)
+
+Query bindings are generated from `internal/adapters/driven/postgres/queries/` using `sqlc` (`sqlc.yaml`).
+
+```bash
+sqlc generate
+```
+
+- Generated files live in internal/adapters/driven/postgres/sqlcgen/ - do not edit them manually.
+- Re-run sqlc generate whenever you add or modify .sql query file.
+
+## 4. Running Tests
 
 ### Integration Tests
 

@@ -80,8 +80,14 @@ func (q *Queries) InsertUserIfNotExists(ctx context.Context, arg InsertUserIfNot
 
 const refreshUserProfile = `-- name: RefreshUserProfile :exec
 UPDATE users
-SET email = $2, display_name = $3, updated_at = NOW()
-WHERE id = $1 AND (email IS DISTINCT FROM $2 OR display_name IS DISTINCT FROM $3)
+SET email        = COALESCE($2, email),
+    display_name = COALESCE($3, display_name),
+    updated_at   = now()
+WHERE id = $1
+  AND (
+       ($2::text IS NOT NULL AND email IS DISTINCT FROM $2)
+    OR ($3::text IS NOT NULL AND display_name IS DISTINCT FROM $3)
+  )
 `
 
 type RefreshUserProfileParams struct {
