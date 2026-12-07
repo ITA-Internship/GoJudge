@@ -36,19 +36,71 @@ export interface GuardedEditor {
 export type RejectListener = (reason: RejectReason) => void
 
 /**
- * Checks text that would replace every current selection. With several
- * cursors the text is counted once per cursor, which may overestimate but never
- * lets content over the limit.
+ * Checks an edit at every current selection. A string is inserted at every
+ * cursor, as typing does; an array gives the text for each cursor, as a
+ * distributed paste does (see pastedParts).
  */
-export function checkAtSelections(editor: GuardedEditor, inserted: string, maxSourceBytes: number): CheckResult {
+export function checkAtSelections(
+  editor: GuardedEditor,
+  inserted: string | readonly string[],
+  maxSourceBytes: number,
+): CheckResult {
   const model = editor.getModel()
   if (!model) {
     return { ok: true }
   }
   const selections = editor.getSelections() ?? []
   const replaced = selections.map((s) => model.getValueInRange(s)).join('')
-  const copies = Math.max(selections.length, 1)
-  return checkInsertion(model.getValue(), replaced, inserted.repeat(copies), maxSourceBytes)
+  const parts = typeof inserted === 'string' ? Array(Math.max(selections.length, 1)).fill(inserted) : inserted
+  return checkInsertion(model.getValue(), replaced, parts.join(''), maxSourceBytes)
+}
+
+/** The part of Monaco's clipboard metadata ('vscode-editor-data') that changes a paste. */
+export interface PasteMetadata {
+  multicursorText?: string[] | null
+  isFromEmptySelection?: boolean
+}
+
+/** Reads Monaco's clipboard metadata. Anything unexpected is ignored. */
+export function readPasteMetadata(data: DataTransfer | null): PasteMetadata | null {
+  try {
+    const raw: unknown = JSON.parse(data?.getData('vscode-editor-data') || 'null')
+    if (typeof raw !== 'object' || raw === null || (raw as { version?: unknown }).version !== 1) {
+      return null
+    }
+    const { multicursorText, isFromEmptySelection } = raw as Record<string, unknown>
+    return {
+      multicursorText:
+        Array.isArray(multicursorText) && multicursorText.every((t) => typeof t === 'string') ? multicursorText : null,
+      isFromEmptySelection: isFromEmptySelection === true,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Splits pasted text between cursors the way Monaco does with its default
+ * options (multiCursorPaste 'spread', emptySelectionClipboard on): each cursor
+ * gets one part when the clipboard holds one part per cursor or when the line
+ * count matches the cursor count; otherwise each cursor gets the whole text.
+ * Follows _distributePasteToCursors in Monaco's cursorTypeEditOperations.js.
+ */
+export function pastedParts(text: string, cursors: number, metadata: PasteMetadata | null): string[] {
+  const whole = Array<string>(Math.max(cursors, 1)).fill(text)
+  if (cursors <= 1) {
+    return whole
+  }
+  if (metadata?.multicursorText?.length === cursors) {
+    return metadata.multicursorText
+  }
+  if (metadata?.isFromEmptySelection) {
+    return whole
+  }
+  let trimmed = text.endsWith('\n') ? text.slice(0, -1) : text
+  trimmed = trimmed.endsWith('\r') ? trimmed.slice(0, -1) : trimmed
+  const lines = trimmed.split(/\r\n|\r|\n/)
+  return lines.length === cursors ? lines : whole
 }
 
 function hasFiles(data: DataTransfer | null): boolean {
@@ -86,8 +138,10 @@ export function attachSourceGuards(editor: GuardedEditor, maxSourceBytes: number
   }
 
   const onPaste = (e: Event) => {
-    const text = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? ''
-    const result = checkAtSelections(editor, text, maxSourceBytes)
+    const data = (e as ClipboardEvent).clipboardData
+    const text = data?.getData('text/plain') ?? ''
+    const cursors = editor.getSelections()?.length ?? 1
+    const result = checkAtSelections(editor, pastedParts(text, cursors, readPasteMetadata(data)), maxSourceBytes)
     if (!result.ok) {
       reject(e, result.reason)
     }
