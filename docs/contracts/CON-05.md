@@ -20,7 +20,7 @@
 
 **Sprint 3 slice (section 5):**
 - Step 1: `users`, `roles` — needed by `F01-01` (Pair B) and `INF-05` (Pair D).
-- Step 2: `problems` (catalogue fields only) — needed by `F02-01` (Pair C); waits for the updated `CON-04` (S3-01) and `SPEC-F02` (S3-07).
+- Step 2: `problems` (catalogue fields only) — needed by `F02-01` (Pair C). Based on `CON-04` §3.2 and P-05 (DEC-09 applied in PR #70) and `SPEC-F02` §7.2 (In Review, PR #72); values that are still open are marked in 5.8.
 
 **Explicitly excluded:**
 - `test-asset` entities and every `problem` field not listed in section 5.8 — **waiting for CON-04 final**.
@@ -159,7 +159,7 @@ A row exists only for `COMPLETED` and `FAILED` submissions. Whether it is requir
 | C05-OQ-03 | Final agreement on the `users` and `roles` table model (`SPEC-F01` OQ-9), including inline `users.role` vs. `roles` lookup FK and whether `users.email` remains non-unique (`SPEC-F01` §7.2) or needs a partial unique index (`WHERE email IS NOT NULL`). | `users`, `roles` | `SPEC-F01` / Yevhen | Yes — **proposed resolution in 5.4 (D-1, D-3)**, closes when 5.9 is agreed |
 | C05-OQ-04 | UUID generation strategy: DB-side (`gen_random_uuid()`, v4) vs. Go-side (`UUIDv7`) | All entities (`id`) | `INF-05` / Yevhen | No — **proposed resolution in 5.4 (D-2)**; needed by the first `INF-05` migration |
 | C05-OQ-20 | Duplicate submission while a previous one is `QUEUED`/`RUNNING` (`F-5`). **Proposed default:** one active submission per user across all problems, enforced by the partial unique index `submissions_one_active_per_user`; the API returns `409 Conflict` / `submission_in_progress` (`CON-01` default). `SPEC-F06` (FR-10, OQ-01) currently describes the case per user **and problem**: the scope must be aligned with Pair A, then confirmed by the mentor. | `submissions` | `CON-01`, `SPEC-F06` / Yulia | Yes |
-| C05-OQ-21 | Exact type and FK constraint for `problem_id` referencing `problems.id` | `submissions.problem_id` | `CON-04` / Yulia | Yes |
+| C05-OQ-21 | Exact type and FK constraint for `problem_id` referencing `problems.id` | `submissions.problem_id` | `CON-04` / Yulia | Yes — **proposed resolution in 5.8 (D-5)**: `problems.id UUID`; the FK itself is added with `submissions` (not in Sprint 3) |
 | C05-OQ-22 | `ON DELETE` policy for `submissions.user_id` (and so for `results`): `RESTRICT` (keep history, block user deletion) or `CASCADE`. Depends on whether users can be deleted (`SPEC-F01`). | `submissions.user_id`, `results.submission_id` | `SPEC-F01` / Yulia | Yes |
 | C05-OQ-23 | Maximum size of `source_code`, and whether the DB also enforces it with `CHECK (octet_length(source_code) <= N)` or only the API does (`SPEC-F06` FR-04, OQ-04: `413 Content Too Large`). | `submissions.source_code` | `SPEC-F06` / Yulia | No |
 | C05-OQ-24 | Maximum number of attempts. **Proposed resolution:** 3 attempts in total, counted in `submissions.attempt`; above 3 the submission becomes `FAILED` / `INTERNAL_ERROR` (`CON-02` §4, §6 in PR #38, aligned with `CON-01`). Closes when `CON-02` is merged. | `submissions.attempt` | `CON-01`, `CON-02` / Yulia | No |
@@ -171,7 +171,7 @@ A row exists only for `COMPLETED` and `FAILED` submissions. Whether it is requir
 
 ## 5. Sprint 3 Schema Slice
 
-**Status:** Step 1 (`users`, `roles`) — **Proposed for agreement**. Step 2 (`problems`) — **Not yet proposed** (blocked, see 5.8).  
+**Status:** Step 1 (`users`, `roles`) — **Proposed for agreement** (PR #69). Step 2 (`problems`) — **Proposed for agreement**, with two values waiting for other owners (see 5.8.3).  
 **Owner:** Pair D  
 **Issue:** S3-05 / [#59](https://github.com/ITA-Internship/GoJudge/issues/59)  
 **Consumers:** `F01-01` (Pair B, S3-04), `INF-05` (Pair D, S3-06), `F02-01` (Pair C, S3-08)
@@ -298,21 +298,68 @@ Administrator designation (`SPEC-F01` FR-15, AC-18) is possible with this schema
 - `C05-OQ-22` (`ON DELETE`) — not needed until a table references `users`.
 - Test assets and every `problems` field outside 5.8.
 
-### 5.8 Step 2: `problems` (not yet proposed)
+### 5.8 Step 2: `problems`
 
-**Blocked by:** S3-01 (updated `CON-04` with DEC-09 choices and dependent-pair agreement) and S3-07 (`SPEC-F02` Approved). `INF-05` must not create `problems` before this section is agreed.
+Catalogue fields only: exactly what `F02-01` needs to store problems and return the published ones (`SPEC-F02` FR-01…FR-03, §7.2). Statement, examples, submission contract, limits, starter template, tests and reference solution (`CON-04` §3.2) are **not** part of the slice; they are added by later migrations when `F03`, `F04`, `F07` and `F09` need them.
 
-Candidate fields for `F02-01` only. Nothing here is a decision yet.
+**Sources:** `CON-04` §3.2, P-05, P-10 (DEC-09 applied, PR #70); `SPEC-F02` §7.2, §9, OQ-05…OQ-07 (In Review, PR #72).
 
-| Candidate field | Source | Current status |
+#### 5.8.1 `problems`
+
+| Field | Type | Nullable | Default | Constraints |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` (D-2, D-5) | `PRIMARY KEY`. Used by `F03` links and, later, by `submissions.problem_id`. |
+| `title` | `TEXT` | NO | — | `CHECK (btrim(title) <> '')` (constraint `problems_title_not_blank`); `CHECK (char_length(title) <= 120)` (`problems_title_len`, D-6). **Not unique** (`SPEC-F02` §9: duplicate titles are allowed). |
+| `difficulty` | `INTEGER` | NO | — | `CHECK (difficulty BETWEEN 800 AND 3500 AND difficulty % 100 = 0)` (`problems_difficulty_chk`, D-7). The range is **pending** (5.8.3). |
+| `status` | `TEXT` | NO | `'draft'` | `CHECK (status IN ('draft', 'published'))` (`problems_status_chk`, D-8). |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | — |
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Set by the application on every `UPDATE` (section 2), e.g. when `F09` publishes or unpublishes a problem. |
+
+No seed rows: problems are created by `F09` (problem administration). Integration tests for `F02-01` insert their own fixtures.
+
+#### 5.8.2 Decisions proposed for agreement (step 2)
+
+| # | Decision | Closes | Reason | Alternative considered |
+|---|---|---|---|---|
+| D-5 | `problems.id` is `UUID`, generated by PostgreSQL (D-2). | `C05-OQ-21` (type part), `CON-04` §3.2 ID, `SPEC-F02` OQ-07 | Matches `submissions.problem_id UUID` (3.3) and the examples in `SPEC-F06` and `SPEC-F08`. The FK `submissions.problem_id → problems.id` and its `ON DELETE` rule (`C05-OQ-22`, `C04-OQ-08`) are added together with `submissions`, not in Sprint 3. | Human-readable slug as key: rejected, a title change would change the key. A slug can be added later as a separate unique column. |
+| D-6 | `title`: not blank, at most 120 characters, not unique. | `C04-OQ-01`, `SPEC-F02` OQ-06 (owners: Pair C, Pair D) | 120 is the proposed default of both documents. The "not blank" check enforces `CON-04` "Yes, non-empty" (a title of spaces only is rejected). | No database limit (check only in the API): rejected, the contract keeps one rule for every writer. |
+| D-7 | `difficulty` is `INTEGER`, `800…3500` in steps of `100`. | `C04-OQ-02`, `SPEC-F02` OQ-05 (owner: Mentor) | `CON-04` §3.2 proposes an integer rating, so that the catalogue can sort and filter by range (`F11`). The range is the proposed default; see 5.8.3. | `TEXT` labels (`easy`/`medium`/`hard`): rejected by `CON-04` §3.2 (no numeric sort or range filter). |
+| D-8 | `status` is `TEXT` with `CHECK (status IN ('draft', 'published'))`, default `'draft'`. | `CON-04` P-05 column form | Section 2 enum convention. Default `'draft'` means that a newly created problem is never shown by accident (`SPEC-F02` FR-02). Unpublishing changes the status and never deletes the row (`CON-04` P-10). | `BOOLEAN is_published`: rejected, a third state (for example `archived`) would need a type change. |
+| D-9 | No secondary index in Sprint 3. | — | The MVP catalogue has a few dozen rows; a sequential scan is fast. An index on `status` can be added by a later migration without changing the contract. | Partial index `WHERE status = 'published'`: deferred until it is measured to be needed. |
+
+#### 5.8.3 Values still waiting for their owners
+
+| Value | Owner | What happens if it changes |
 |---|---|---|
-| `id` `UUID` | `CON-04` §3.2 (Proposed) | Waiting for CON-04; closes `C05-OQ-21` |
-| `title` | `CON-04` §3.2 (Stated); length `C04-OQ-01` | Max length open (proposed 120) |
-| `difficulty` | `CON-04` §3.2 (Stated); values `C04-OQ-02` | Type and range open (proposed integer 800–3500) |
-| `status` (`draft` / `published`) | `CON-04` P-05 (Stated) | Value names and default to be confirmed by `SPEC-F02` |
-| `created_at`, `updated_at` | Section 2 conventions | Follows the conventions |
+| Difficulty range `800…3500`, step `100` (D-7, `C04-OQ-02`, `SPEC-F02` OQ-05) | Mentor | Only `problems_difficulty_chk` changes; the column type stays `INTEGER`. If the range is not confirmed before the `INF-05` migration, the migration creates the column **without** `problems_difficulty_chk`, and the check is added by a later migration once the range is confirmed. |
+| `id` type `UUID` (D-5, `CON-04` §3.2 "Proposed") | Pair C (PR #70) | Agreed when PR #70 records dependent-pair agreement on §3.2. Until then, D-5 is proposed, not decided. |
 
-Statement, limits, starter template, tests and reference solution are **not** part of `F02-01` and stay outside the slice.
+#### 5.8.4 Reference DDL (step 2)
+
+For review only. The `pressly/goose` migration is the `INF-05` deliverable and must match this DDL (see 5.8.3 for the difficulty check).
+
+```sql
+CREATE TABLE problems (
+    id         UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    title      TEXT        NOT NULL,
+    difficulty INTEGER     NOT NULL,
+    status     TEXT        NOT NULL DEFAULT 'draft',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT problems_title_not_blank CHECK (btrim(title) <> ''),
+    CONSTRAINT problems_title_len       CHECK (char_length(title) <= 120),
+    CONSTRAINT problems_difficulty_chk  CHECK (difficulty BETWEEN 800 AND 3500 AND difficulty % 100 = 0),
+    CONSTRAINT problems_status_chk      CHECK (status IN ('draft', 'published'))
+);
+```
+
+#### 5.8.5 Data-access operation for `F02-01`
+
+| # | Operation | Behaviour | Source |
+|---|---|---|---|
+| P-1 | List published problems | `SELECT id, title, difficulty FROM problems WHERE status = 'published';`. Returns an empty result (not an error) when nothing is published. Never returns `status = 'draft'` rows. Order of rows is **not** defined by this contract (`SPEC-F02` OQ-03 blocks `F02-02`); callers and tests must not depend on it. Every database error is returned as an error. | `SPEC-F02` FR-01, FR-02, FR-07, FR-08, AC-01, AC-04 |
+
+Creating, editing, publishing and unpublishing problems belong to `F09` and are not Sprint 3 operations.
 
 ### 5.9 Agreement record
 
@@ -320,7 +367,7 @@ Statement, limits, starter template, tests and reference solution are **not** pa
 |---|---|---|---|
 | Pair D | Owner; implements `INF-05` | Proposed — | — |
 | Pair B | Consumer (`F01-01`) | Pending | Not affected |
-| Pair C | Consumer (`F02-01`), `SPEC-F01` OQ-5 owner | Pending | Pending |
+| Pair C | Consumer (`F02-01`), `SPEC-F01` OQ-5 owner, `SPEC-F02` / `CON-04` owner | Pending | Pending |
 | Pair A | Reviewer | Pending | Pending |
 
 A step counts as agreed when every pair marked "Pending" in its column has recorded agreement (PR approval or comment with a link), after review by at least one pair other than Pair D. Agreement of section 5 does not change the Preliminary status of sections 1–4.
@@ -333,3 +380,4 @@ A step counts as agreed when every pair marked "Pending" in its column has recor
 |---|---|---|
 | 2026-12-02 | Added section 5 (Sprint 3 slice), step 1: `users` and `roles` decisions D-1…D-4, reference DDL, `F01-01` data-access operations, step 2 placeholder for `problems`, agreement record. Marked `C05-OQ-01`…`04` as having proposed resolutions. | Pair D (Yulia) |
 | 2026-12-04 | Review of PR #69: sections 3.1 and 3.2 now point to 5.2 and 5.3 (one definition per entity; the preliminary `roles` table with UUID `id` is withdrawn); `roles` exceptions added to section 2; profile claim rules added to 5.2 (a missing, empty or too-long claim keeps the stored value for both `email` and `display_name`); U-2 rewritten with `COALESCE`; reference DDL re-checked on PostgreSQL 17.11. | Pair D (Yulia) |
+| 2026-12-04 | Section 5.8 (step 2): `problems` catalogue fields proposed — decisions D-5…D-9, values waiting for owners (5.8.3), reference DDL, operation P-1 for `F02-01`. `C05-OQ-21` marked as having a proposed resolution. | Pair D (Yulia) |
