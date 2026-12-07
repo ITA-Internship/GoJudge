@@ -154,15 +154,17 @@ Full rules are in [CONTRIBUTING.md](CONTRIBUTING.md).
 ### Continuous integration
 
 Checks run on every push to `main` and every pull request into `main`.
-They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
+They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [`.github/workflows/security.yml`](.github/workflows/security.yml):
 
 | Job | What it runs |
 |-----|--------------|
 | Build | `go build ./...` |
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
 | Unit tests | `go test -race -cover ./...`, frontend `npm run test:coverage`, SonarQube scan |
-| Dependency checks | `go mod verify`, `go mod tidy` diff, `govulncheck` |
 | Frontend build | `npm ci`, `npm run lint`, `npm test` and `npm run build` in `web/` |
+| Dependency checks | `go mod verify`, `go mod tidy` diff |
+| Known vulnerabilities | `govulncheck` |
+| Container image (`api`, `orchestrator`) | `docker build` and Trivy image scan |
 
 ## Documentation
 
@@ -170,6 +172,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 |----------|---------|
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Contribution rules, branching, review and definitions of Ready and Done |
 | [docs/sdd-workflow.md](docs/sdd-workflow.md) | Specification-Driven Development workflow |
+| [docs/architecture/container-images-and-ci.md](docs/architecture/container-images-and-ci.md) | API and orchestrator container image builds and CI checks |
 | [specs/templates/feature-spec-template.md](specs/templates/feature-spec-template.md) | Template for feature specifications |
 | [specs/features/](specs/features/) | Feature specifications |
 | [infra/README.md](/infra/README.md) | Local infrastructure: cluster, RabbitMQ and PostgreSQL |
