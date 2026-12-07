@@ -197,7 +197,7 @@ Not changed by this feature. The catalogue reads the `draft` / `published` statu
 | Problem unpublished between two requests | Absent from the next response (AC-04) |
 | Problem unpublished after its details link was rendered | Handled by F03 (problem details); not by F02 |
 | Duplicate titles | Allowed; entries are told apart by ID |
-| Request timeout | The API is bounded by the server write timeout (`GOJUDGE_HTTP_WRITE_TIMEOUT`, 15s, `docs/architecture/http-server.md`). The UI shows the error state (FR-10). A UI-side timeout is OQ-09. |
+| Catalogue query takes too long | No deadline for the catalogue query is defined in this spec (OQ-10). If the request fails or times out, the UI shows the error state (FR-10). A UI-side timeout is OQ-09. |
 
 ---
 
@@ -238,7 +238,7 @@ Not changed by this feature. The catalogue reads the `draft` / `published` statu
 
 **Open questions:**
 
-None of these questions blocks approval of this specification or F02-01 (published-only persistence). Each one blocks the later item named in the "Blocks" column.
+None of these questions blocks approval of this specification. Each one blocks the later item named in the "Blocks" column. OQ-05, OQ-06 and OQ-07 also block F02-01, because F02-01 uses the CON-05 §5.8 columns that they define.
 
 | # | Question | Owner | Blocks | Proposed default | Status |
 |---|----------|-------|--------|------------------|--------|
@@ -246,17 +246,18 @@ None of these questions blocks approval of this specification or F02-01 (publish
 | OQ-02 | Does the catalogue require an authenticated caller? | Pair C, Mentor | F02-02 | Yes, any authenticated role (F01 FR-10, `401`); F02-04 needs the caller's identity anyway | Open |
 | OQ-03 | Order of entries in the list. | Pair C, Mentor | F02-02 | No default; the backlog states no order | Open |
 | OQ-04 | Is the list paginated? | Pair C, Mentor | F02-02 | No pagination in the MVP; the full published list is returned | Open |
-| OQ-05 | Allowed difficulty values (CON-04 C04-OQ-02). | Mentor | CON-05 §5.8 column type | Integer rating 800–3500 in steps of 100 (C04-OQ-02 proposed default) | Open |
-| OQ-06 | Maximum title length (CON-04 C04-OQ-01). | Pair C, Pair D | CON-05 §5.8 column constraint | 120 characters (C04-OQ-01 proposed default) | Open |
-| OQ-07 | Problem ID type (CON-04 §3.2; closes CON-05 C05-OQ-21). | Pair C, Pair D | CON-05 §5.8 | UUID (CON-04 §3.2 proposed) | Open |
+| OQ-05 | Allowed difficulty values (CON-04 C04-OQ-02). | Mentor | CON-05 §5.8 column type; F02-01 | Integer rating 800–3500 in steps of 100 (C04-OQ-02 proposed default) | Open |
+| OQ-06 | Maximum title length (CON-04 C04-OQ-01). | Pair C, Pair D | CON-05 §5.8 column constraint; F02-01 | 120 characters (C04-OQ-01 proposed default) | Open |
+| OQ-07 | Problem ID type (CON-04 §3.2; closes CON-05 C05-OQ-21). | Pair C, Pair D | CON-05 §5.8; F02-01 | UUID (CON-04 §3.2 proposed) | Open |
 | OQ-08 | Solved-state values after F02-04, and the definition of "solved". | Mentor, F02-04 owner | F02-04 | `solved` when the learner has at least one `ACCEPTED` submission (CON-01), otherwise `unsolved` | Open |
 | OQ-09 | Client-side timeout for loading the catalogue in the UI. | F02-03 owner | F02-03 | Not set here | Open |
+| OQ-10 | Deadline for the catalogue query, for example a request-context timeout for the repository call, and its value. | Pair C | F02-02 | The repository call uses the caller's request context and stops when it is cancelled; the deadline value is set with F02-02 | Open |
 
 **Blockers:**
 
 - For this specification: none.
-- For F02-01 (S3-08): approval of this specification, agreement on CON-05 §5.8 (`problems`, catalogue fields only) and the INF-05 data-access layer (S3-06).
-- For F02-02 / F02-03: OQ-01 to OQ-04 and OQ-09, and CON-03. Not scheduled in Sprint 3.
+- For F02-01 (S3-08): approval of this specification; OQ-05, OQ-06 and OQ-07 resolved, either in the agreed CON-05 §5.8 or by a decision recorded before F02-01 starts; and the INF-05 data-access layer (S3-06).
+- For F02-02 / F02-03: OQ-01 to OQ-04, OQ-09 and OQ-10, and CON-03. Not scheduled in Sprint 3.
 
 ---
 
