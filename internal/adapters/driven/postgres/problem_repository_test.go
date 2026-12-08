@@ -1,0 +1,232 @@
+//go:build integration
+
+package postgres_test
+
+import (
+	"context"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func setupMigratedProblemsRepo(t *testing.T) (*postgres.ProblemRepository, *pgxpool.Pool) {
+	t.Helper()
+
+	dsn := os.Getenv(testDBEnv)
+	if dsn == "" {
+		t.Fatalf("%s environment variable is required", testDBEnv)
+	}
+
+	pool := SetupTestPool(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	resetDatabaseSchema(t, pool)
+	if err := postgres.Migrate(ctx, dsn, migrationsPath(t), "up", nil); err != nil {
+		t.Fatalf("apply migrations: %v", err)
+	}
+
+	t.Cleanup(func() { resetDatabaseSchema(t, pool) })
+
+	return postgres.NewProblemRepository(pool), pool
+}
+
+func TestProblemRepository_ListPublished(t *testing.T) {
+	repo, pool := setupMigratedProblemsRepo(t)
+
+	type seedRow struct {
+		title      string
+		difficulty int32
+		status     string
+	}
+
+	tests := []struct {
+		name       string
+		seeds      []seedRow
+		wantCount  int
+		wantTitles map[string]int32
+	}{
+		{
+			name:       "empty table returns empty non-nil slice",
+			seeds:      nil,
+			wantCount:  0,
+			wantTitles: map[string]int32{},
+		},
+		{
+			name: "only drafts returns empty slice",
+			seeds: []seedRow{
+				{title: "Hidden Draft 1", difficulty: 800, status: "draft"},
+				{title: "Hidden Draft 2", difficulty: 1200, status: "draft"},
+			},
+			wantCount:  0,
+			wantTitles: map[string]int32{},
+		},
+		{
+			name: "filters out drafts and returns only published problems",
+			seeds: []seedRow{
+				{title: "Two Sum", difficulty: 800, status: "published"},
+				{title: "Unfinished Task", difficulty: 1500, status: "draft"},
+				{title: "HTTP Echo Server", difficulty: 1400, status: "published"},
+			},
+			wantCount: 2,
+			wantTitles: map[string]int32{
+				"Two Sum":          800,
+				"HTTP Echo Server": 1400,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			if _, err := pool.Exec(ctx, `TRUNCATE TABLE problems`); err != nil {
+				t.Fatalf("truncate problems: %v", err)
+			}
+
+			for _, s := range tc.seeds {
+				_, err := pool.Exec(ctx,
+					`INSERT INTO problems (title, difficulty, status) VALUES ($1, $2, $3)`,
+					s.title, s.difficulty, s.status,
+				)
+				if err != nil {
+					t.Fatalf("seed problem %q: %v", s.title, err)
+				}
+			}
+
+			got, err := repo.ListPublished(ctx)
+			if err != nil {
+				t.Fatalf("ListPublished failed: %v", err)
+			}
+			if got == nil {
+				t.Fatal("expected non-nil slice, got nil")
+			}
+			if len(got) != tc.wantCount {
+				t.Fatalf("got %d problems, want %d", len(got), tc.wantCount)
+			}
+
+			for _, p := range got {
+				if p.ID == uuid.Nil {
+					t.Errorf("expected non-nil UUID for problem %q", p.Title)
+				}
+				wantDiff, ok := tc.wantTitles[p.Title]
+				if !ok {
+					t.Errorf("unexpected problem returned: %+v", p)
+					continue
+				}
+				if p.Difficulty != wantDiff {
+					t.Errorf("problem %q difficulty = %d, want %d", p.Title, p.Difficulty, wantDiff)
+				}
+			}
+		})
+	}
+}
+
+func TestProblemsSchemaConstraints(t *testing.T) {
+	_, pool := setupMigratedProblemsRepo(t)
+
+	tests := []struct {
+		name       string
+		title      string
+		difficulty int32
+		status     string
+		wantErr    bool
+	}{
+		{
+			name:       "valid problem with boundary values",
+			title:      strings.Repeat("x", 120),
+			difficulty: 3500,
+			status:     "published",
+			wantErr:    false,
+		},
+		{
+			name:       "empty title rejected",
+			title:      "",
+			difficulty: 800,
+			status:     "draft",
+			wantErr:    true,
+		},
+		{
+			name:       "unicode whitespace-only title rejected (5.8.6)",
+			title:      " \t\n\u00A0\u3000 ",
+			difficulty: 800,
+			status:     "draft",
+			wantErr:    true,
+		},
+		{
+			name:       "title longer than 120 chars rejected",
+			title:      strings.Repeat("x", 121),
+			difficulty: 800,
+			status:     "draft",
+			wantErr:    true,
+		},
+		{
+			name:       "difficulty below 800 rejected",
+			title:      "Too Easy",
+			difficulty: 799,
+			status:     "draft",
+			wantErr:    true,
+		},
+		{
+			name:       "difficulty above 3500 rejected",
+			title:      "Too Hard",
+			difficulty: 3501,
+			status:     "draft",
+			wantErr:    true,
+		},
+		{
+			name:       "invalid status rejected",
+			title:      "Bad Status",
+			difficulty: 1000,
+			status:     "archived",
+			wantErr:    true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+
+			_, err := pool.Exec(ctx,
+				`INSERT INTO problems (title, difficulty, status) VALUES ($1, $2, $3)`,
+				tc.title, tc.difficulty, tc.status,
+			)
+			if tc.wantErr && err == nil {
+				t.Errorf("expected constraint error, got nil")
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
+func TestProblemRepository_DatabaseFailurePropagation(t *testing.T) {
+	dsn := os.Getenv(testDBEnv)
+	if dsn == "" {
+		t.Fatalf("%s environment variable is required", testDBEnv)
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	pool, err := postgres.NewPool(ctx, postgres.Config{DSN: dsn})
+	if err != nil {
+		t.Fatalf("new pool: %v", err)
+	}
+	repo := postgres.NewProblemRepository(pool)
+	pool.Close()
+
+	if _, err := repo.ListPublished(ctx); err == nil {
+		t.Fatal("expected explicit error from ListPublished when DB is down, got nil")
+	}
+}

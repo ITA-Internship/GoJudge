@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -29,18 +28,12 @@ func setupMigratedUsersRepo(t *testing.T) (*postgres.UserRepository, *pgxpool.Po
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	migrationsDir := filepath.Join("..", "..", "..", "..", "migrations")
-
-	_, _ = pool.Exec(ctx, `DROP TABLE IF EXISTS users, roles, goose_db_version`)
-	if err := postgres.Migrate(ctx, dsn, migrationsDir, "up", nil); err != nil {
+	resetDatabaseSchema(t, pool)
+	if err := postgres.Migrate(ctx, dsn, migrationsPath(t), "up", nil); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
 
-	t.Cleanup(func() {
-		cleanCtx, cleanCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cleanCancel()
-		_, _ = pool.Exec(cleanCtx, `DROP TABLE IF EXISTS users, roles, goose_db_version`)
-	})
+	t.Cleanup(func() { resetDatabaseSchema(t, pool) })
 
 	return postgres.NewUserRepository(pool), pool
 }
