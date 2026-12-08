@@ -29,7 +29,26 @@ func (c *customClaims) Validate(_ context.Context) error {
 
 // Validator wraps the Auth0 JWT validator with GoJudge claim rules.
 type Validator struct {
-	inner *validator.Validator
+	inner     *validator.Validator
+	refresher keyRefresher
+}
+
+type keyRefresher interface {
+	Refresh(ctx context.Context) (bool, error)
+}
+
+// NewJWKSValidator creates a Validator backed by a resilient JWKSProvider,
+// including a single bounded key-set refresh when an unknown key ID is encountered.
+func NewJWKSValidator(cfg Config, provider *JWKSProvider) (*Validator, error) {
+	if provider == nil {
+		return nil, errors.New("auth: jwks provider is required")
+	}
+	v, err := NewValidator(cfg, provider.KeyFunc)
+	if err != nil {
+		return nil, err
+	}
+	v.refresher = provider
+	return v, nil
 }
 
 // NewValidator creates a Validator configured for RS256 tokens using keyFunc.
@@ -59,6 +78,11 @@ func NewValidator(cfg Config, keyFunc KeyFunc) (*Validator, error) {
 // ValidateToken verifies rawToken and returns the normalized identity claims.
 func (v *Validator) ValidateToken(ctx context.Context, rawToken string) (IdentityClaims, error) {
 	rawClaims, err := v.inner.ValidateToken(ctx, rawToken)
+	if err != nil && v.refresher != nil && !errors.Is(err, ErrJWKSUnavailable) && isUnknownKeyError(err) {
+		if refreshed, refreshErr := v.refresher.Refresh(ctx); refreshErr == nil && refreshed {
+			rawClaims, err = v.inner.ValidateToken(ctx, rawToken)
+		}
+	}
 	if err != nil {
 		return IdentityClaims{}, err
 	}
@@ -67,7 +91,7 @@ func (v *Validator) ValidateToken(ctx context.Context, rawToken string) (Identit
 		return IdentityClaims{}, errors.New("auth: unexpected claims type")
 	}
 	subject := validated.RegisteredClaims.Subject
-	if subject == "" || utf8.RuneCountInString(subject) > MaxSubjectLen {
+	if strings.TrimSpace(subject) == "" || strings.ContainsRune(subject, '\x00') || utf8.RuneCountInString(subject) > MaxSubjectLen {
 		return IdentityClaims{}, ErrMissingSubject
 	}
 	var email, displayName *string
@@ -102,4 +126,15 @@ func classifyValidationError(err error) string {
 	default:
 		return ReasonInvalidToken
 	}
+}
+
+func isUnknownKeyError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "verification") ||
+		strings.Contains(msg, "signature") ||
+		strings.Contains(msg, "key") ||
+		strings.Contains(msg, "kid")
 }
