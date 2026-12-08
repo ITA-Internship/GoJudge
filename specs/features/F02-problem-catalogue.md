@@ -41,7 +41,7 @@ The F02 backlog items split this feature as follows (product backlog §4.4):
 | Item | Content | Covered by this spec |
 |------|---------|----------------------|
 | F02-01 | Problem persistence and published-status filter | Yes: published-only repository query, in the catalogue order (FR-08), read page by page (FR-09). |
-| F02-02 | Catalogue list endpoint (title, difficulty); solved state returned as `unknown` until F02-04 | Yes: endpoint, pagination, title search, caching, query deadline. F02-02 is not in Sprint 3 (`sprint-03.md`). |
+| F02-02 | Catalogue list endpoint (title, difficulty); solved state returned as `unknown` until F02-04 | Yes: endpoint, pagination, title search, caching, query deadline. F02-02 is not in Sprint 3 (`sprint-03.md`, PR #54). |
 | F02-03 | Catalogue UI (React list) | Yes: list, "Load more", search box, empty, no-match and error states. |
 | F02-04 | Solved state populated from the learner's submissions | Partly: the solved-state values and the meaning of "solved" are fixed here (FR-05). The calculation is specified with F02-04. |
 
@@ -82,7 +82,7 @@ Each requirement is numbered and observable.
 |----|-------------|--------|
 | FR-01 | The system shall list only problems whose status is **published**. | MVP proposal F02; CON-04 P-05; backlog F02-01 |
 | FR-02 | The system shall never expose a draft (unpublished) problem through the catalogue: not as an entry, a search result, a count or in an error message. | CON-04 P-05 |
-| FR-03 | Each catalogue entry shall contain exactly the problem ID, title, difficulty (an integer) and solved state. | Backlog F02, F02-02; CON-04 §3.2; OQ-02 |
+| FR-03 | Each catalogue entry shall contain exactly the problem ID, title, difficulty (an integer) and solved state. | Backlog F02, F02-02; CON-04 §3.2, C04-OQ-02 |
 | FR-04 | The problem ID in an entry shall be the identifier used to open the problem details (F03) and to submit (F06, `problem_id`). | CON-04 §3.2 |
 | FR-05 | The solved state shall be one of `solved`, `unsolved` or `unknown`. Until F02-04 is delivered, it shall be `unknown` for every entry. After F02-04, for a signed-in learner it shall be `solved` when the learner has at least one submission with the verdict `ACCEPTED` (CON-01) for that problem, and `unsolved` otherwise. For a caller who is not signed in, it shall always be `unknown`. | Backlog F02-02, F02-04; CON-01 |
 | FR-06 | A catalogue entry shall contain no statement, test, starter template or any other problem content beyond FR-03. In particular, it shall contain no hidden content. | CON-04 V-02, V-04 |
@@ -118,7 +118,7 @@ Each requirement is numbered and observable.
 
 ### 4.2 Non-functional requirements
 
-Performance targets for the catalogue. They are verified by the performance test in §10 (AC-16, NFR-03).
+Performance targets for the catalogue. Each target is verified as listed in §10.
 
 Measurement conditions for NFR-01 and NFR-02: the latency is measured in the API, from the start of the request to the end of the response. The catalogue holds 1,000 published problems, `page_size` is 20, and the load is 20 requests per second, on the local cluster or staging.
 
@@ -131,7 +131,7 @@ Measurement conditions for NFR-01 and NFR-02: the latency is measured in the API
 | ID | Requirement |
 |----|-------------|
 | NFR-04 | Freshness: catalogue changes are visible within 30 seconds (FR-15). |
-| NFR-05 | Upper bound of one catalogue request in the API: the 2-second repository deadline (FR-13). |
+| NFR-05 | The repository call of one catalogue request takes at most 2 seconds; then it is cancelled (FR-13). |
 | NFR-06 | Upper bound of waiting in the UI: 10 seconds (FR-20). |
 
 ---
@@ -170,7 +170,7 @@ Measurement conditions for NFR-01 and NFR-02: the latency is measured in the API
 
 ### AC-06 – Storage failure and deadline
 
-- **Given** the problem storage is unavailable, or the repository call takes longer than 2 seconds
+- **Given** the requested page is not in the cache, and the problem storage is unavailable or the repository call takes longer than 2 seconds
 - **When** the catalogue is requested
 - **Then** the response is `503 service_unavailable` with no list, and the page shows the error message with "Try again"
 
@@ -278,6 +278,7 @@ One extra row is read to know whether a `next_page_token` is needed.
 - CON-03: the OpenAPI contract for the endpoint (not started; OQ-01, OQ-04).
 - F01: public-route allow-list (FR-12) and, for F02-04, the caller's identity.
 - F08 (F08-01): the submissions that F02-04 reads to compute the solved state.
+- Sprint 3 plan (`docs/planning/sprint-03.md` and `sprint-03-issues.md`, PR #54): S3-07 and S3-08 scope; "S3-08 AC 3" in §4 refers to acceptance criterion 3 of S3-08 there.
 
 **Architecture decisions:**
 
@@ -397,12 +398,12 @@ Not changed by this feature. The catalogue reads the `draft` / `published` statu
 
 ## 9. Security Considerations *(Required)*
 
-- [ ] **Authentication:** Not required. The catalogue is public (FR-07), so that visitors can see what the platform offers before they sign up. Its route is explicitly allow-listed as public, as F01 FR-12 requires. Until F02-04, the API reads no identity on this route. How F02-04 handles an optional token is OQ-07.
-- [ ] **Authorisation:** Every caller receives the same published entries. Drafts are never visible through the catalogue (FR-02). Admin views of drafts belong to F09.
-- [ ] **Input validation:** The API validates `page_size`, `page_token` and `q` (FR-10, FR-11). Page tokens are encrypted and issued by the server, and they are bound to their `q`. Each word of `q` is reduced to letters and digits, and the search is passed as a bound parameter. No input is concatenated into SQL or into `tsquery` syntax.
-- [ ] **Sensitive data:** Entries contain only the published catalogue fields: no hidden content and no other problem content (FR-06, CON-04 V-02). Shared caches (the in-process cache and any `Cache-Control: public` cache) hold only this public data. Learner-specific solved state is sent with `Cache-Control: private, no-store` and is never stored in a shared cache (FR-14). Titles are untrusted text and are rendered as plain text in the UI.
-- [ ] **Abuse of the public endpoint:** The work done by each request is bounded by `page_size` ≤ 100, `q` ≤ 100 characters and the 2-second deadline (FR-13), and the cache absorbs repeated requests (FR-14). Rate limiting is not part of the MVP and is outside this spec.
-- [ ] **Execution isolation:** Not applicable: the catalogue runs no learner code.
+- [x] **Authentication:** Not required. The catalogue is public (FR-07), so that visitors can see what the platform offers before they sign up. Its route is explicitly allow-listed as public, as F01 FR-12 requires. Until F02-04, the API reads no identity on this route. How F02-04 handles an optional token is OQ-07.
+- [x] **Authorisation:** Every caller receives the same published entries. Drafts are never visible through the catalogue (FR-02). Admin views of drafts belong to F09.
+- [x] **Input validation:** The API validates `page_size`, `page_token` and `q` (FR-10, FR-11). Page tokens are encrypted and issued by the server, and they are bound to their `q`. Each word of `q` is reduced to letters and digits, and the search is passed as a bound parameter. No input is concatenated into SQL or into `tsquery` syntax.
+- [x] **Sensitive data:** Entries contain only the published catalogue fields: no hidden content and no other problem content (FR-06, CON-04 V-02). Shared caches (the in-process cache and any `Cache-Control: public` cache) hold only this public data. Learner-specific solved state is sent with `Cache-Control: private, no-store` and is never stored in a shared cache (FR-14). Titles are untrusted text and are rendered as plain text in the UI.
+- [x] **Abuse of the public endpoint:** The work done by each request is bounded by `page_size` ≤ 100, `q` ≤ 100 characters and the 2-second deadline (FR-13), and the cache absorbs repeated requests (FR-14). Rate limiting is not part of the MVP and is outside this spec.
+- [x] **Execution isolation:** Not applicable: the catalogue runs no learner code.
 
 ---
 
