@@ -39,7 +39,7 @@ jobs:
           version: v2.15.0
 
   test:
-    name: Unit && Integration tests
+    name: Unit tests
     runs-on: ubuntu-latest
     services:
       postgres:
