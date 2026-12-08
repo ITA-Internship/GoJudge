@@ -31,7 +31,11 @@ func Migrate(ctx context.Context, dsn, dir, command string, out io.Writer) error
 	if err != nil {
 		return fmt.Errorf("postgres: open migration db: %w", err)
 	}
-	defer db.Close()
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("postgres: close migration db: %w", closeErr))
+		}
+	}()
 
 	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS(dir))
 	if err != nil {
@@ -50,7 +54,9 @@ func Migrate(ctx context.Context, dsn, dir, command string, out io.Writer) error
 		var statuses []*goose.MigrationStatus
 		if statuses, err = provider.Status(ctx); err == nil {
 			for _, s := range statuses {
-				fmt.Fprintf(out, "%-8s %s\n", s.State, s.Source.Path)
+				if _, err := fmt.Fprintf(out, "%-8s %s\n", s.State, s.Source.Path); err != nil {
+					return fmt.Errorf("postgres: write migration status: %w", err)
+				}
 			}
 		}
 	default:
