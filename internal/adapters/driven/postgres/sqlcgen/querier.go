@@ -14,6 +14,7 @@ type Querier interface {
 	GetUserByAuthSubject(ctx context.Context, authSubject string) (GetUserByAuthSubjectRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	InsertUserIfNotExists(ctx context.Context, arg InsertUserIfNotExistsParams) error
+	ListPublishedProblems(ctx context.Context) ([]ListPublishedProblemsRow, error)
 	RefreshUserProfile(ctx context.Context, arg RefreshUserProfileParams) error
 }
 

@@ -10,6 +10,15 @@ import (
 	"github.com/google/uuid"
 )
 
+type Problem struct {
+	ID         uuid.UUID
+	Title      string
+	Difficulty int32
+	Status     string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type Role struct {
 	Name        string
 	Description *string
