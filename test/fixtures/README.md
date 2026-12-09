@@ -1,6 +1,6 @@
 # Reference fixtures (TST-01)
 
-Two reference problems for testing GoJudge: `two-sum` (algorithmic) and an HTTP-handler problem.
+Two reference problems for testing GoJudge: `binary-search` (algorithmic) and `sum-handler` (HTTP handler).
 
 Problems are in `testdata/`, so `go test ./...` skips them
 
