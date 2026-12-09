@@ -50,6 +50,16 @@ jobs:
           go-version-file: go.mod
           cache: true
       - run: go test -race -coverprofile=coverage.out ./...
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Frontend coverage for SonarQube
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
         env:
@@ -69,4 +79,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
