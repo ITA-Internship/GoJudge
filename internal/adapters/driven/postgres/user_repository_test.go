@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
+	"github.com/ITA-Internship/GoJudge/internal/domain/user"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -103,7 +104,11 @@ func TestUserRepository_ProvisionUser(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
-			got, err := repo.ProvisionUser(ctx, tc.authSubject, tc.email, tc.displayName)
+			got, err := repo.ProvisionUser(ctx, user.ProvisionInput{
+				AuthSubject: tc.authSubject,
+				Email:       tc.email,
+				DisplayName: tc.displayName,
+			})
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error, got nil (user=%+v)", got)
@@ -123,7 +128,11 @@ func TestUserRepository_ProvisionUser(t *testing.T) {
 			assertEqual(t, "email", got.Email, tc.wantEmail)
 			assertEqual(t, "display_name", got.DisplayName, tc.wantName)
 
-			again, err := repo.ProvisionUser(ctx, tc.authSubject, new("ignored@example.com"), new("Ignored"))
+			again, err := repo.ProvisionUser(ctx, user.ProvisionInput{
+				AuthSubject: tc.authSubject,
+				Email:       new("ignored@example.com"),
+				DisplayName: new("Ignored"),
+			})
 			if err != nil {
 				t.Fatalf("repeat provision failed: %v", err)
 			}
@@ -196,7 +205,11 @@ func TestUserRepository_RefreshProfile(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
-			created, err := repo.ProvisionUser(ctx, "auth0|"+uuid.NewString(), tc.initialEmail, tc.initialName)
+			created, err := repo.ProvisionUser(ctx, user.ProvisionInput{
+				AuthSubject: "auth0|" + uuid.NewString(),
+				Email:       tc.initialEmail,
+				DisplayName: tc.initialName,
+			})
 			if err != nil {
 				t.Fatalf("provision failed: %v", err)
 			}
@@ -236,7 +249,11 @@ func TestUserRepository_GetUserByID(t *testing.T) {
 
 	repo, _ := setupMigratedUsersRepo(t)
 	setupCtx, setupCancel := context.WithTimeout(t.Context(), 5*time.Second)
-	existing, err := repo.ProvisionUser(setupCtx, "auth0|"+uuid.NewString(), new("u@example.com"), new("User"))
+	existing, err := repo.ProvisionUser(setupCtx, user.ProvisionInput{
+		AuthSubject: "auth0|" + uuid.NewString(),
+		Email:       new("u@example.com"),
+		DisplayName: new("User"),
+	})
 	setupCancel()
 
 	if err != nil {
@@ -246,7 +263,7 @@ func TestUserRepository_GetUserByID(t *testing.T) {
 	tests := []struct {
 		name    string
 		id      uuid.UUID
-		want    postgres.UserProfile
+		want    user.User
 		wantErr error
 	}{
 		{
@@ -257,7 +274,7 @@ func TestUserRepository_GetUserByID(t *testing.T) {
 		{
 			name:    "unknown uuid returns ErrUserNotFound",
 			id:      uuid.New(),
-			wantErr: postgres.ErrUserNotFound,
+			wantErr: user.ErrUserNotFound,
 		},
 	}
 
@@ -293,7 +310,7 @@ func TestUserRepository_ProvisionUser_ConcurrentIdempotency(t *testing.T) {
 	const workers = 12
 
 	var wg sync.WaitGroup
-	results := make([]postgres.UserProfile, workers)
+	results := make([]user.User, workers)
 	errs := make([]error, workers)
 
 	start := make(chan struct{})
@@ -302,7 +319,11 @@ func TestUserRepository_ProvisionUser_ConcurrentIdempotency(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			<-start
-			results[idx], errs[idx] = repo.ProvisionUser(ctx, sub, new("race@example.com"), new("Racer"))
+			results[idx], errs[idx] = repo.ProvisionUser(ctx, user.ProvisionInput{
+				AuthSubject: sub,
+				Email:       new("race@example.com"),
+				DisplayName: new("Racer"),
+			})
 		}(i)
 	}
 	close(start)
@@ -345,7 +366,11 @@ func TestUserRepository_DatabaseFailurePropagation(t *testing.T) {
 		{
 			name: "ProvisionUser propagates DB failure",
 			call: func(ctx context.Context) error {
-				_, err := repo.ProvisionUser(ctx, "auth0|down", nil, nil)
+				_, err := repo.ProvisionUser(ctx, user.ProvisionInput{
+					AuthSubject: "auth0|down",
+					Email:       nil,
+					DisplayName: nil,
+				})
 				return err
 			},
 		},

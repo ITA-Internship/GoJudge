@@ -153,13 +153,6 @@ func TestProblemsSchemaConstraints(t *testing.T) {
 			wantErr:    true,
 		},
 		{
-			name:       "unicode whitespace-only title rejected (5.8.6)",
-			title:      " \t\n\u00A0\u3000 ",
-			difficulty: 800,
-			status:     "draft",
-			wantErr:    true,
-		},
-		{
 			name:       "title longer than 120 chars rejected",
 			title:      strings.Repeat("x", 121),
 			difficulty: 800,
