@@ -68,7 +68,16 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://gojudge:gojudge_test_password@localhost:5432/gojudge_test?sslmode=disable
         run: go test -tags=integration -race -count=1 -coverprofile=coverage.out ./...
-
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Frontend coverage for SonarQube
+        working-directory: web
+        run: |
+          npm ci --ignore-scripts
+          npm run test:coverage
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
         env:
@@ -88,4 +97,6 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm test
       - run: npm run build
