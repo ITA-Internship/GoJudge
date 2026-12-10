@@ -1,0 +1,20 @@
+# Ignore everything by default so secrets, docs, IDE files, and build artifacts
+# never enter the container build context.
+*
+
+# Allow only Go module files and source directories required to compile binaries.
+!go.mod
+!go.sum
+!cmd/
+!internal/
+!pkg/
+
+# Exclude test artifacts, local binaries, and potential secrets even inside allowed paths.
+**/*.exe
+**/*.out
+**/*.test
+**/coverage.*
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
