@@ -26,14 +26,14 @@ import (
 	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
 
-type fakeUserRepo struct {
+type fakeUserProvisioner struct {
 	calls      int
 	lastClaims user.IdentityClaims
 	user       user.User
 	err        error
 }
 
-func (f *fakeUserRepo) Provision(_ context.Context, claims user.IdentityClaims) (user.User, error) {
+func (f *fakeUserProvisioner) Provision(_ context.Context, claims user.IdentityClaims) (user.User, error) {
 	f.calls++
 	f.lastClaims = claims
 	if f.err != nil {
@@ -137,7 +137,7 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 
 	email := "learner@example.com"
 	displayName := "Jane Learner"
-	repo := &fakeUserRepo{
+	prov := &fakeUserProvisioner{
 		user: user.User{
 			ID:          "6f1c0a52-3c8e-4d7b-9a51-1f2d3e4a5b6c",
 			Email:       &email,
@@ -146,7 +146,7 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 		},
 	}
 
-	svc, err := auth.NewService(validator, repo)
+	svc, err := auth.NewService(validator, prov)
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
 	}
@@ -195,15 +195,15 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 		return rec
 	}
 
-	// Warm cache: valid token resolves learner from repository and ignores JWT role claims.
+	// Warm cache: valid token resolves learner from provisioner and ignores JWT role claims.
 	if rec := doReq(); rec.Code != http.StatusOK {
 		t.Fatalf("warm cache status = %d, want 200; body = %s", rec.Code, rec.Body.String())
 	}
 	if gotUser.Role != user.RoleLearner {
 		t.Fatalf("role = %q, want %q", gotUser.Role, user.RoleLearner)
 	}
-	if repo.lastClaims.Subject != "auth0|user-123" {
-		t.Fatalf("claims.Subject = %q, want auth0|user-123", repo.lastClaims.Subject)
+	if prov.lastClaims.Subject != "auth0|user-123" {
+		t.Fatalf("claims.Subject = %q, want auth0|user-123", prov.lastClaims.Subject)
 	}
 
 	// Outage within 24h stale grace continues serving.
@@ -217,14 +217,14 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 
 	// Outage past 24h stale grace returns 503 and logs reason_code without secrets.
 	logBuf.Reset()
-	callsBefore := repo.calls
+	callsBefore := prov.calls
 	advanceClock(24 * time.Hour)
 	rec := doReq()
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expired stale cache status = %d, want 503; body = %s", rec.Code, rec.Body.String())
 	}
-	if repo.calls != callsBefore {
-		t.Fatal("user repository must not be called when JWKS is unavailable")
+	if prov.calls != callsBefore {
+		t.Fatal("user provisioner must not be called when JWKS is unavailable")
 	}
 
 	var env struct {

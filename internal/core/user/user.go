@@ -38,8 +38,8 @@ type IdentityClaims struct {
 	DisplayName *string
 }
 
-// Repository resolves or idempotently creates a local user for a validated identity.
-type Repository interface {
+// Provisioner resolves or idempotently creates a local user for a validated identity.
+type Provisioner interface {
 	Provision(ctx context.Context, claims IdentityClaims) (User, error)
 }
 

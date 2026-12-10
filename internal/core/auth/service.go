@@ -10,23 +10,23 @@ import (
 
 // Service orchestrates access-token validation and local user provisioning.
 type Service struct {
-	validator TokenValidator
-	users     user.Repository
+	validator   TokenValidator
+	provisioner user.Provisioner
 }
 
 var _ Authenticator = (*Service)(nil)
 
-// NewService creates an authentication application service backed by validator and users.
-func NewService(validator TokenValidator, users user.Repository) (*Service, error) {
+// NewService creates an authentication application service backed by validator and provisioner.
+func NewService(validator TokenValidator, provisioner user.Provisioner) (*Service, error) {
 	if validator == nil {
 		return nil, errors.New("auth: token validator is required")
 	}
-	if users == nil {
-		return nil, errors.New("auth: user repository is required")
+	if provisioner == nil {
+		return nil, errors.New("auth: user provisioner is required")
 	}
 	return &Service{
-		validator: validator,
-		users:     users,
+		validator:   validator,
+		provisioner: provisioner,
 	}, nil
 }
 
@@ -37,7 +37,7 @@ func (s *Service) Authenticate(ctx context.Context, rawToken string) (user.User,
 		return user.User{}, err
 	}
 
-	u, err := s.users.Provision(ctx, claims)
+	u, err := s.provisioner.Provision(ctx, claims)
 	if err != nil {
 		return user.User{}, fmt.Errorf("%w: %w", ErrProvisioningUnavailable, err)
 	}
