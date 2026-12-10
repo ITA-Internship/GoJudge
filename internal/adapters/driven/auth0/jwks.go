@@ -1,4 +1,4 @@
-package auth
+package auth0
 
 import (
 	"context"
@@ -10,6 +10,8 @@ import (
 	"time"
 
 	"github.com/auth0/go-jwt-middleware/v3/jwks"
+
+	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 )
 
 const (
@@ -17,11 +19,11 @@ const (
 	defaultJWKSRefreshCooldown = 10 * time.Second
 )
 
-// JWKSOption customizes optional JWKSProvider behavior (primarily for testing).
+// JWKSOption customizes optional JWKSProvider behavior.
 type JWKSOption func(*JWKSProvider)
 
-// WithJWKSHTTPClient overrides the HTTP client used to fetch OIDC metadata and JWKS.
-func WithJWKSHTTPClient(client *http.Client) JWKSOption {
+// WithHTTPClient overrides the HTTP client used to fetch OIDC metadata and JWKS.
+func WithHTTPClient(client *http.Client) JWKSOption {
 	return func(p *JWKSProvider) {
 		if client != nil {
 			p.httpClient = client
@@ -29,8 +31,8 @@ func WithJWKSHTTPClient(client *http.Client) JWKSOption {
 	}
 }
 
-// WithJWKSClock overrides the clock used to evaluate cache TTL and stale grace windows.
-func WithJWKSClock(now func() time.Time) JWKSOption {
+// WithClock overrides the clock used to evaluate cache TTL and stale grace windows.
+func WithClock(now func() time.Time) JWKSOption {
 	return func(p *JWKSProvider) {
 		if now != nil {
 			p.now = now
@@ -38,8 +40,8 @@ func WithJWKSClock(now func() time.Time) JWKSOption {
 	}
 }
 
-// WithJWKSRetryDelay overrides the base backoff delay between JWKS fetch retries.
-func WithJWKSRetryDelay(d time.Duration) JWKSOption {
+// WithRetryDelay overrides the base backoff delay between JWKS fetch retries.
+func WithRetryDelay(d time.Duration) JWKSOption {
 	return func(p *JWKSProvider) {
 		if d >= 0 {
 			p.retryDelay = d
@@ -47,8 +49,8 @@ func WithJWKSRetryDelay(d time.Duration) JWKSOption {
 	}
 }
 
-// WithJWKSRefreshCooldown overrides the minimum interval between forced unknown-kid refreshes.
-func WithJWKSRefreshCooldown(d time.Duration) JWKSOption {
+// WithRefreshCooldown overrides the minimum interval between forced unknown-kid refreshes.
+func WithRefreshCooldown(d time.Duration) JWKSOption {
 	return func(p *JWKSProvider) {
 		if d >= 0 {
 			p.refreshCooldown = d
@@ -82,7 +84,7 @@ func NewJWKSProvider(cfg Config, opts ...JWKSOption) (*JWKSProvider, error) {
 
 	issuerURL, err := url.Parse(cfg.Issuer)
 	if err != nil {
-		return nil, fmt.Errorf("auth: parse issuer URL: %w", err)
+		return nil, fmt.Errorf("auth0: parse issuer URL: %w", err)
 	}
 
 	p := &JWKSProvider{
@@ -105,7 +107,7 @@ func NewJWKSProvider(cfg Config, opts ...JWKSOption) (*JWKSProvider, error) {
 		jwks.WithCustomClient(p.httpClient),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("auth: init jwks provider: %w", err)
+		return nil, fmt.Errorf("auth0: init jwks provider: %w", err)
 	}
 	p.fetcher = rawProvider.KeyFunc
 
@@ -145,7 +147,7 @@ func (p *JWKSProvider) KeyFunc(ctx context.Context) (any, error) {
 		return p.cached, nil
 	}
 
-	return nil, fmt.Errorf("%w: %v", ErrJWKSUnavailable, err)
+	return nil, fmt.Errorf("%w: %v", auth.ErrJWKSUnavailable, err)
 }
 
 // Refresh forces a single bounded JWKS reload when a token presents an unknown key ID.

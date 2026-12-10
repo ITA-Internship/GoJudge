@@ -1,14 +1,12 @@
-package auth
+package auth0
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ITA-Internship/GoJudge/internal/observability"
+	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 )
 
 type fakeClock struct {
@@ -73,7 +71,7 @@ func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		f.discHits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{
@@ -82,7 +80,7 @@ func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
 		})
 	})
 
-	mux.HandleFunc("/.well-known/jwks.json", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/.well-known/jwks.json", func(w http.ResponseWriter, _ *http.Request) {
 		f.jwksHits.Add(1)
 
 		f.mu.RLock()
@@ -189,7 +187,6 @@ func generateTestKey(t *testing.T) *rsa.PrivateKey {
 
 func signTokenWithKID(t *testing.T, key *rsa.PrivateKey, kid, issuer string, now time.Time) string {
 	t.Helper()
-	rig := &authTestRig{privKey: key}
 	header := map[string]any{
 		"alg": "RS256",
 		"typ": "JWT",
@@ -204,7 +201,7 @@ func signTokenWithKID(t *testing.T, key *rsa.PrivateKey, kid, issuer string, now
 		"email": "learner@example.com",
 		"name":  "JWKS Tester",
 	}
-	return rig.signRS256(t, key, header, claims)
+	return signRS256(t, key, header, claims)
 }
 
 func TestNewJWKSProviderAndValidator_Errors(t *testing.T) {
@@ -229,9 +226,9 @@ func TestJWKSProvider_CachesWithinTTLAndRefreshesAfterExpiry(t *testing.T) {
 
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSClock(clock.Now),
-		WithJWKSRetryDelay(0),
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)
@@ -262,7 +259,7 @@ func TestJWKSProvider_CachesWithinTTLAndRefreshesAfterExpiry(t *testing.T) {
 	}
 }
 
-func TestJWKSProvider_StaleCacheGraceAndOutage503(t *testing.T) {
+func TestJWKSProvider_StaleCacheGraceAndOutage(t *testing.T) {
 	key1 := generateTestKey(t)
 	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
 	clock := newFakeClock(time.Now())
@@ -270,9 +267,9 @@ func TestJWKSProvider_StaleCacheGraceAndOutage503(t *testing.T) {
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	cfg.JWKSMaxRetries = 1
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSClock(clock.Now),
-		WithJWKSRetryDelay(0),
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)
@@ -283,61 +280,31 @@ func TestJWKSProvider_StaleCacheGraceAndOutage503(t *testing.T) {
 		t.Fatalf("NewJWKSValidator: %v", err)
 	}
 
-	prov := &fakeProvisioner{user: User{ID: "u-1", Role: RoleLearner}}
-	var logBuf bytes.Buffer
-	logger := observability.NewLogger(&logBuf, slog.LevelDebug)
-	handler := observability.RequestID(Middleware(v, prov, logger)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	})))
-
 	token := signTokenWithKID(t, key1, "key-1", oidc.issuer(), time.Now())
 
-	doReq := func() *httptest.ResponseRecorder {
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, req)
-		return rec
+	if _, err := v.ValidateToken(context.Background(), token); err != nil {
+		t.Fatalf("warm cache validation failed: %v", err)
 	}
 
-	// Warm cache while provider is healthy.
-	if rec := doReq(); rec.Code != http.StatusOK {
-		t.Fatalf("warm cache status = %d, want 200", rec.Code)
-	}
-
-	// Simulate provider outage and move past 5-minute TTL, still inside 24-hour grace.
 	oidc.setFailJWKS(true)
 	clock.Advance(10 * time.Minute)
-	if rec := doReq(); rec.Code != http.StatusOK {
-		t.Fatalf("stale cache at +10m status = %d, want 200", rec.Code)
+	if _, err := v.ValidateToken(context.Background(), token); err != nil {
+		t.Fatalf("stale cache at +10m failed: %v", err)
 	}
 
-	// Still inside 24-hour grace window.
 	clock.Advance(23*time.Hour + 49*time.Minute)
-	if rec := doReq(); rec.Code != http.StatusOK {
-		t.Fatalf("stale cache at +23h59m status = %d, want 200", rec.Code)
+	if _, err := v.ValidateToken(context.Background(), token); err != nil {
+		t.Fatalf("stale cache at +23h59m failed: %v", err)
 	}
 
-	// Past 24-hour grace window -> must fail with 503.
-	logBuf.Reset()
-	callsBefore := prov.calls
 	clock.Advance(2 * time.Minute)
-	rec := doReq()
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expired stale cache at +24h01m status = %d, want 503; body = %s", rec.Code, rec.Body.String())
+	_, err = v.ValidateToken(context.Background(), token)
+	if !errors.Is(err, auth.ErrJWKSUnavailable) {
+		t.Fatalf("expired stale cache at +24h01m err = %v, want ErrJWKSUnavailable", err)
 	}
-	if prov.calls != callsBefore {
-		t.Fatalf("provisioner must not be called when JWKS is unavailable")
-	}
-
-	entry := decodeSingleLogLine(t, logBuf.String())
-	if got := entry["reason_code"]; got != ReasonJWKSUnavailable {
-		t.Fatalf("reason_code = %v, want %q", got, ReasonJWKSUnavailable)
-	}
-	assertNoSecretsInLogs(t, logBuf.String(), token, "Bearer ")
 }
 
-func TestJWKSProvider_EmptyCacheOutageReturns503(t *testing.T) {
+func TestJWKSProvider_EmptyCacheOutageReturnsUnavailable(t *testing.T) {
 	key1 := generateTestKey(t)
 	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
 	oidc.setFailJWKS(true)
@@ -345,8 +312,8 @@ func TestJWKSProvider_EmptyCacheOutageReturns503(t *testing.T) {
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	cfg.JWKSMaxRetries = 2
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSRetryDelay(0),
+		WithHTTPClient(oidc.httpClient()),
+		WithRetryDelay(0),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)
@@ -359,10 +326,9 @@ func TestJWKSProvider_EmptyCacheOutageReturns503(t *testing.T) {
 
 	token := signTokenWithKID(t, key1, "key-1", oidc.issuer(), time.Now())
 	_, err = v.ValidateToken(context.Background(), token)
-	if !errors.Is(err, ErrJWKSUnavailable) {
+	if !errors.Is(err, auth.ErrJWKSUnavailable) {
 		t.Fatalf("err = %v, want ErrJWKSUnavailable", err)
 	}
-	// 1 initial attempt + 2 retries = 3 JWKS hits.
 	if hits := oidc.jwksHits.Load(); hits != 3 {
 		t.Fatalf("jwks hits = %d, want 3 (1 + 2 retries)", hits)
 	}
@@ -376,8 +342,8 @@ func TestJWKSProvider_RetriesTransientFailures(t *testing.T) {
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	cfg.JWKSMaxRetries = 3
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSRetryDelay(time.Millisecond),
+		WithHTTPClient(oidc.httpClient()),
+		WithRetryDelay(time.Millisecond),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)
@@ -407,15 +373,15 @@ func TestJWKSProvider_FetchTimeout(t *testing.T) {
 	cfg.JWKSMaxRetries = 1
 
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSRetryDelay(0),
+		WithHTTPClient(oidc.httpClient()),
+		WithRetryDelay(0),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)
 	}
 
 	_, err = provider.KeyFunc(context.Background())
-	if !errors.Is(err, ErrJWKSUnavailable) {
+	if !errors.Is(err, auth.ErrJWKSUnavailable) {
 		t.Fatalf("err = %v, want ErrJWKSUnavailable on slow JWKS endpoint", err)
 	}
 }
@@ -431,10 +397,10 @@ func TestJWKSProvider_UnknownKidRotationAndCooldown(t *testing.T) {
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	cfg.JWKSMaxRetries = 0
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSClock(clock.Now),
-		WithJWKSRetryDelay(0),
-		WithJWKSRefreshCooldown(10*time.Second),
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
+		WithRefreshCooldown(10*time.Second),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)
@@ -445,7 +411,6 @@ func TestJWKSProvider_UnknownKidRotationAndCooldown(t *testing.T) {
 		t.Fatalf("NewJWKSValidator: %v", err)
 	}
 
-	// Warm cache with key-1.
 	tok1 := signTokenWithKID(t, key1, "key-1", oidc.issuer(), time.Now())
 	if _, err := v.ValidateToken(context.Background(), tok1); err != nil {
 		t.Fatalf("key-1 validation failed: %v", err)
@@ -454,7 +419,6 @@ func TestJWKSProvider_UnknownKidRotationAndCooldown(t *testing.T) {
 		t.Fatalf("initial jwks hits = %d, want 1", hits)
 	}
 
-	// Rotate server keys to include key-2 while cache is still fresh.
 	oidc.setKeys(
 		jwksKeyEntry{kid: "key-1", key: key1},
 		jwksKeyEntry{kid: "key-2", key: key2},
@@ -467,17 +431,15 @@ func TestJWKSProvider_UnknownKidRotationAndCooldown(t *testing.T) {
 		t.Fatalf("jwks hits after key-2 rotation = %d, want 2", hits)
 	}
 
-	// Advance past cooldown and send an unknown kid -> triggers 1 refresh, still fails with 401-class error.
 	clock.Advance(15 * time.Second)
 	bogusTok := signTokenWithKID(t, bogusKey, "key-bogus", oidc.issuer(), time.Now())
-	if _, err := v.ValidateToken(context.Background(), bogusTok); err == nil || errors.Is(err, ErrJWKSUnavailable) {
+	if _, err := v.ValidateToken(context.Background(), bogusTok); err == nil || errors.Is(err, auth.ErrJWKSUnavailable) {
 		t.Fatalf("bogus kid err = %v, want non-nil validation error (not ErrJWKSUnavailable)", err)
 	}
 	if hits := oidc.jwksHits.Load(); hits != 3 {
 		t.Fatalf("jwks hits after unknown kid = %d, want 3", hits)
 	}
 
-	// Immediate second unknown kid within cooldown -> must NOT hit JWKS server again.
 	if _, err := v.ValidateToken(context.Background(), bogusTok); err == nil {
 		t.Fatal("expected error for bogus kid on repeat call")
 	}
@@ -493,9 +455,9 @@ func TestJWKSProvider_ConcurrentAccess(t *testing.T) {
 
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	provider, err := NewJWKSProvider(cfg,
-		WithJWKSHTTPClient(oidc.httpClient()),
-		WithJWKSClock(clock.Now),
-		WithJWKSRetryDelay(0),
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
 	)
 	if err != nil {
 		t.Fatalf("NewJWKSProvider: %v", err)

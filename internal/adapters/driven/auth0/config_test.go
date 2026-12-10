@@ -1,4 +1,4 @@
-package auth
+package auth0
 
 import (
 	"testing"

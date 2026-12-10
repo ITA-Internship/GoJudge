@@ -1,4 +1,4 @@
-package auth
+package auth0
 
 import (
 	"errors"
@@ -43,32 +43,32 @@ func DefaultConfig(issuer, audience string) Config {
 // Validate checks that all required settings are present and within valid bounds.
 func (c Config) Validate() error {
 	if strings.TrimSpace(c.Issuer) == "" {
-		return errors.New("auth: issuer is required")
+		return errors.New("auth0: issuer is required")
 	}
 	u, err := url.Parse(c.Issuer)
 	if err != nil {
-		return fmt.Errorf("auth: invalid issuer URL: %w", err)
+		return fmt.Errorf("auth0: invalid issuer URL: %w", err)
 	}
 	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return errors.New("auth: issuer must be an http or https URL with a host")
+		return errors.New("auth0: issuer must be an http or https URL with a host")
 	}
 	if strings.TrimSpace(c.Audience) == "" {
-		return errors.New("auth: audience is required")
+		return errors.New("auth0: audience is required")
 	}
 	if c.AllowedClockSkew < 0 {
-		return errors.New("auth: allowed clock skew must be non-negative")
+		return errors.New("auth0: allowed clock skew must be non-negative")
 	}
 	if c.JWKSCacheTTL <= 0 {
-		return errors.New("auth: JWKS cache TTL must be positive")
+		return errors.New("auth0: JWKS cache TTL must be positive")
 	}
 	if c.JWKSStaleGrace <= 0 {
-		return errors.New("auth: JWKS stale grace must be positive")
+		return errors.New("auth0: JWKS stale grace must be positive")
 	}
 	if c.JWKSFetchTimeout <= 0 {
-		return errors.New("auth: JWKS fetch timeout must be positive")
+		return errors.New("auth0: JWKS fetch timeout must be positive")
 	}
 	if c.JWKSMaxRetries < 0 {
-		return errors.New("auth: JWKS max retries must be non-negative")
+		return errors.New("auth0: JWKS max retries must be non-negative")
 	}
 	return nil
 }

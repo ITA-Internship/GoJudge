@@ -1,4 +1,4 @@
-package auth
+package user
 
 import (
 	"context"
@@ -38,8 +38,8 @@ type IdentityClaims struct {
 	DisplayName *string
 }
 
-// UserProvisioner resolves or idempotently creates a local user for a validated identity.
-type UserProvisioner interface {
+// Repository resolves or idempotently creates a local user for a validated identity.
+type Repository interface {
 	Provision(ctx context.Context, claims IdentityClaims) (User, error)
 }
 

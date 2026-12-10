@@ -1,4 +1,4 @@
-package auth
+package httperr
 
 import (
 	"encoding/json"
@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestWriteError(t *testing.T) {
+func TestWrite(t *testing.T) {
 	tests := []struct {
 		name    string
 		status  int
@@ -17,13 +17,13 @@ func TestWriteError(t *testing.T) {
 		{
 			name:    "unauthorized",
 			status:  http.StatusUnauthorized,
-			code:    ErrorCodeUnauthorized,
+			code:    CodeUnauthorized,
 			message: "Authentication required.",
 		},
 		{
 			name:    "service unavailable",
 			status:  http.StatusServiceUnavailable,
-			code:    ErrorCodeServiceUnavailable,
+			code:    CodeServiceUnavailable,
 			message: "Authentication service unavailable.",
 		},
 	}
@@ -31,7 +31,7 @@ func TestWriteError(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			WriteError(rec, tc.status, tc.code, tc.message)
+			Write(rec, tc.status, tc.code, tc.message)
 
 			if rec.Code != tc.status {
 				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
@@ -43,15 +43,15 @@ func TestWriteError(t *testing.T) {
 				t.Fatalf("Cache-Control = %q, want %q", got, "no-store")
 			}
 
-			var body errorEnvelope
-			if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+			var env envelope
+			if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
 				t.Fatalf("decode JSON body: %v", err)
 			}
-			if body.Error.Code != tc.code {
-				t.Fatalf("error.code = %q, want %q", body.Error.Code, tc.code)
+			if env.Error.Code != tc.code {
+				t.Fatalf("error.code = %q, want %q", env.Error.Code, tc.code)
 			}
-			if body.Error.Message != tc.message {
-				t.Fatalf("error.message = %q, want %q", body.Error.Message, tc.message)
+			if env.Error.Message != tc.message {
+				t.Fatalf("error.message = %q, want %q", env.Error.Message, tc.message)
 			}
 		})
 	}

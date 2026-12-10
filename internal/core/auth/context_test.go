@@ -3,15 +3,19 @@ package auth
 import (
 	"context"
 	"testing"
+
+	"github.com/ITA-Internship/GoJudge/internal/core/user"
 )
 
 func TestUserContext(t *testing.T) {
 	t.Run("returns stored user", func(t *testing.T) {
-		want := User{
+		email := "learner@example.com"
+		name := "Learner"
+		want := user.User{
 			ID:          "user-1",
-			Email:       strPtr("learner@example.com"),
-			DisplayName: strPtr("Learner"),
-			Role:        RoleLearner,
+			Email:       &email,
+			DisplayName: &name,
+			Role:        user.RoleLearner,
 		}
 
 		ctx := WithUser(context.Background(), want)
@@ -26,8 +30,12 @@ func TestUserContext(t *testing.T) {
 		if got.Role != want.Role {
 			t.Fatalf("Role = %q, want %q", got.Role, want.Role)
 		}
-		assertStringPtr(t, got.Email, want.Email)
-		assertStringPtr(t, got.DisplayName, want.DisplayName)
+		if got.Email == nil || *got.Email != email {
+			t.Fatalf("Email = %v, want %q", got.Email, email)
+		}
+		if got.DisplayName == nil || *got.DisplayName != name {
+			t.Fatalf("DisplayName = %v, want %q", got.DisplayName, name)
+		}
 	})
 
 	t.Run("missing user", func(t *testing.T) {
@@ -35,7 +43,7 @@ func TestUserContext(t *testing.T) {
 		if ok {
 			t.Fatalf("expected ok=false, got true with user %+v", got)
 		}
-		if got != (User{}) {
+		if got != (user.User{}) {
 			t.Fatalf("expected zero User, got %+v", got)
 		}
 	})
@@ -47,7 +55,7 @@ func TestUserContext(t *testing.T) {
 		if ok {
 			t.Fatalf("expected ok=false, got true with user %+v", got)
 		}
-		if got != (User{}) {
+		if got != (user.User{}) {
 			t.Fatalf("expected zero User, got %+v", got)
 		}
 	})

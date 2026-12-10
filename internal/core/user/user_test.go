@@ -1,4 +1,4 @@
-package auth
+package user
 
 import (
 	"strings"
@@ -103,12 +103,10 @@ func TestNormalizeDisplayName(t *testing.T) {
 	}
 }
 
-// strPtr returns a pointer to s for concise table-driven test cases.
 func strPtr(s string) *string {
 	return &s
 }
 
-// assertStringPtr compares two *string values safely without risking a nil dereference.
 func assertStringPtr(t *testing.T, got, want *string) {
 	t.Helper()
 

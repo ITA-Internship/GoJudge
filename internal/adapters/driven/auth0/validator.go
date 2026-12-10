@@ -1,4 +1,4 @@
-package auth
+package auth0
 
 import (
 	"context"
@@ -8,15 +8,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/auth0/go-jwt-middleware/v3/validator"
+
+	"github.com/ITA-Internship/GoJudge/internal/core/auth"
+	"github.com/ITA-Internship/GoJudge/internal/core/user"
 )
 
 // KeyFunc supplies the public key or key set used to verify JWT signatures.
 type KeyFunc func(ctx context.Context) (any, error)
-
-// TokenValidator validates a raw bearer token and returns normalized identity claims.
-type TokenValidator interface {
-	ValidateToken(ctx context.Context, rawToken string) (IdentityClaims, error)
-}
 
 type customClaims struct {
 	Email string `json:"email"`
@@ -27,21 +25,23 @@ func (c *customClaims) Validate(_ context.Context) error {
 	return nil
 }
 
-// Validator wraps the Auth0 JWT validator with GoJudge claim rules.
+type keyRefresher interface {
+	Refresh(ctx context.Context) (bool, error)
+}
+
+// Validator implements auth.TokenValidator using Auth0's JWT middleware validator.
 type Validator struct {
 	inner     *validator.Validator
 	refresher keyRefresher
 }
 
-type keyRefresher interface {
-	Refresh(ctx context.Context) (bool, error)
-}
+var _ auth.TokenValidator = (*Validator)(nil)
 
 // NewJWKSValidator creates a Validator backed by a resilient JWKSProvider,
 // including a single bounded key-set refresh when an unknown key ID is encountered.
 func NewJWKSValidator(cfg Config, provider *JWKSProvider) (*Validator, error) {
 	if provider == nil {
-		return nil, errors.New("auth: jwks provider is required")
+		return nil, errors.New("auth0: jwks provider is required")
 	}
 	v, err := NewValidator(cfg, provider.KeyFunc)
 	if err != nil {
@@ -57,7 +57,7 @@ func NewValidator(cfg Config, keyFunc KeyFunc) (*Validator, error) {
 		return nil, err
 	}
 	if keyFunc == nil {
-		return nil, errors.New("auth: keyFunc is required")
+		return nil, errors.New("auth0: keyFunc is required")
 	}
 
 	inner, err := validator.New(
@@ -69,62 +69,65 @@ func NewValidator(cfg Config, keyFunc KeyFunc) (*Validator, error) {
 		validator.WithCustomClaims(func() validator.CustomClaims { return &customClaims{} }),
 	)
 	if err != nil {
-		return nil, fmt.Errorf("auth: init jwt validator: %w", err)
+		return nil, fmt.Errorf("auth0: init jwt validator: %w", err)
 	}
 
 	return &Validator{inner: inner}, nil
 }
 
-// ValidateToken verifies rawToken and returns the normalized identity claims.
-func (v *Validator) ValidateToken(ctx context.Context, rawToken string) (IdentityClaims, error) {
+// ValidateToken verifies rawToken and returns normalized identity claims.
+func (v *Validator) ValidateToken(ctx context.Context, rawToken string) (user.IdentityClaims, error) {
 	rawClaims, err := v.inner.ValidateToken(ctx, rawToken)
-	if err != nil && v.refresher != nil && !errors.Is(err, ErrJWKSUnavailable) && isUnknownKeyError(err) {
+	if err != nil && v.refresher != nil && !errors.Is(err, auth.ErrJWKSUnavailable) && isUnknownKeyError(err) {
 		if refreshed, refreshErr := v.refresher.Refresh(ctx); refreshErr == nil && refreshed {
 			rawClaims, err = v.inner.ValidateToken(ctx, rawToken)
 		}
 	}
 	if err != nil {
-		return IdentityClaims{}, err
+		return user.IdentityClaims{}, mapValidationError(err)
 	}
 	validated, ok := rawClaims.(*validator.ValidatedClaims)
 	if !ok || validated == nil {
-		return IdentityClaims{}, errors.New("auth: unexpected claims type")
+		return user.IdentityClaims{}, auth.ErrInvalidToken
 	}
+
 	subject := validated.RegisteredClaims.Subject
-	if strings.TrimSpace(subject) == "" || strings.ContainsRune(subject, '\x00') || utf8.RuneCountInString(subject) > MaxSubjectLen {
-		return IdentityClaims{}, ErrMissingSubject
+	if strings.TrimSpace(subject) == "" || strings.ContainsRune(subject, '\x00') || utf8.RuneCountInString(subject) > user.MaxSubjectLen {
+		return user.IdentityClaims{}, auth.ErrMissingSubject
 	}
+
 	var email, displayName *string
 	if custom, ok := validated.CustomClaims.(*customClaims); ok && custom != nil {
-		email = NormalizeEmail(custom.Email)
-		displayName = NormalizeDisplayName(custom.Name)
+		email = user.NormalizeEmail(custom.Email)
+		displayName = user.NormalizeDisplayName(custom.Name)
 	}
-	return IdentityClaims{
+
+	return user.IdentityClaims{
 		Subject:     subject,
 		Email:       email,
 		DisplayName: displayName,
 	}, nil
 }
 
-func classifyValidationError(err error) string {
-	if errors.Is(err, ErrJWKSUnavailable) {
-		return ReasonJWKSUnavailable
+func mapValidationError(err error) error {
+	if errors.Is(err, auth.ErrJWKSUnavailable) {
+		return auth.ErrJWKSUnavailable
 	}
-	if errors.Is(err, ErrMissingSubject) {
-		return ReasonMissingSubject
+	if errors.Is(err, auth.ErrMissingSubject) {
+		return auth.ErrMissingSubject
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
 	case strings.Contains(msg, `"exp"`) || strings.Contains(msg, "expired"):
-		return ReasonTokenExpired
+		return auth.ErrTokenExpired
 	case strings.Contains(msg, `"aud"`) || strings.Contains(msg, "audience"):
-		return ReasonInvalidAudience
+		return auth.ErrInvalidAudience
 	case strings.Contains(msg, `"iss"`) || strings.Contains(msg, "issuer"):
-		return ReasonInvalidIssuer
+		return auth.ErrInvalidIssuer
 	case strings.Contains(msg, "signature") || strings.Contains(msg, "verification"):
-		return ReasonInvalidSignature
+		return auth.ErrInvalidSignature
 	default:
-		return ReasonInvalidToken
+		return auth.ErrInvalidToken
 	}
 }
 
