@@ -1,4 +1,4 @@
-package auth
+package user
 
 import (
 	"context"
@@ -21,7 +21,7 @@ type userProvisioning struct {
 }
 
 // NewUserProvisioner returns a UserProvisioner backed by repo.
-func NewUserProvisioner(repo UserRepository) UserProvisioner {
+func NewUserProvisioner(repo UserRepository) Provisioner {
 	return &userProvisioning{repo: repo}
 }
 
