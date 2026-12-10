@@ -35,10 +35,11 @@ func TestHidden(t *testing.T) {
 		if c.status != http.StatusOK {
 			continue
 		}
+		// A pointer tells a missing or null sum from a sum of 0.
 		var body struct {
-			Sum int `json:"sum"`
+			Sum *int `json:"sum"`
 		}
-		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Sum != c.sum {
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Sum == nil || *body.Sum != c.sum {
 			t.Errorf("%s %s: body = %q, want sum %d", c.method, c.url, rec.Body, c.sum)
 		}
 	}
