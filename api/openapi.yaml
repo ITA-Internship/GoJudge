@@ -10,8 +10,10 @@ info:
     and error codes for later MVP features (`F01-02`, `F02`–`F09`).
 
     Authentication uses RS256-signed OIDC Bearer access tokens issued by the
-    configured identity provider. Registration, sign-in, and sign-out are
-    handled at the identity provider rather than through API endpoints.
+    configured identity provider. All operations require `BearerAuth` by default
+    via top-level `security`; explicitly public endpoints must override it with
+    `security: []`. Registration, sign-in, and sign-out are handled at the
+    identity provider rather than through API endpoints.
 
 servers:
   - url: http://localhost:8080
@@ -20,6 +22,9 @@ servers:
 tags:
   - name: Authentication
     description: Authenticated caller identity and profile endpoints (`F01-01`).
+
+security:
+  - BearerAuth: []
 
 paths:
   /api/v1/me:
@@ -39,8 +44,6 @@ paths:
         credential material are never returned.
       tags:
         - Authentication
-      security:
-        - BearerAuth: []
       responses:
         '200':
           description: Authenticated caller's local profile and role.
