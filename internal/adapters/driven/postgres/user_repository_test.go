@@ -5,7 +5,6 @@ package postgres_test
 import (
 	"context"
 	"errors"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -20,21 +19,27 @@ import (
 func setupMigratedUsersRepo(t *testing.T) (*postgres.UserRepository, *pgxpool.Pool) {
 	t.Helper()
 
-	dsn := os.Getenv(testDBEnv)
-	if dsn == "" {
-		t.Fatalf("%s environment variable is required", testDBEnv)
-	}
+	adminPool := SetupTestPool(t)
+	baseDSN := testDatabaseDSN(t)
+	dsn := setupIsolatedSchema(t, adminPool, baseDSN)
 
-	pool := SetupTestPool(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	resetDatabaseSchema(t, pool)
 	if err := postgres.Migrate(ctx, dsn, migrationsPath(t), "up", nil); err != nil {
 		t.Fatalf("apply migrations: %v", err)
 	}
 
-	t.Cleanup(func() { resetDatabaseSchema(t, pool) })
+	pool, err := postgres.NewPool(ctx, postgres.Config{
+		DSN:            dsn,
+		MaxConns:       4,
+		MinConns:       1,
+		ConnectTimeout: 3 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("initialize isolated test pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
 
 	return postgres.NewUserRepository(pool), pool
 }
@@ -344,10 +349,7 @@ func TestUserRepository_ProvisionUser_ConcurrentIdempotency(t *testing.T) {
 }
 
 func TestUserRepository_DatabaseFailurePropagation(t *testing.T) {
-	dsn := os.Getenv(testDBEnv)
-	if dsn == "" {
-		t.Fatalf("%s environment variable is required", testDBEnv)
-	}
+	dsn := testDatabaseDSN(t)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()

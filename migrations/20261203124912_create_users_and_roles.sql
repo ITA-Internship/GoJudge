@@ -2,7 +2,7 @@
 CREATE TABLE roles (
     name TEXT PRIMARY KEY,
     description TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CONSTRAINT roles_names_chk CHECK(name IN ('learner', 'administrator'))
 );
 

@@ -5,7 +5,9 @@ package postgres_test
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,14 +17,34 @@ import (
 
 const testDBEnv = "TEST_DATABASE_URL"
 
-func SetupTestPool(t *testing.T) *pgxpool.Pool {
+func testDatabaseDSN(t *testing.T) string {
 	t.Helper()
 
-	dsn := os.Getenv(testDBEnv)
+	dsn := strings.TrimSpace(os.Getenv(testDBEnv))
 	if dsn == "" {
 		t.Fatalf("%s environment variable is required for integration tests", testDBEnv)
 	}
 
+	parsed, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatalf("invalid %s: %v", testDBEnv, err)
+	}
+
+	dbName := strings.TrimPrefix(parsed.Path, "/")
+	if dbName == "" || !strings.HasSuffix(dbName, "_test") {
+		t.Fatalf(
+			"refusing to run destructive integration tests against database %q: target database name must end with \"_test\"",
+			dbName,
+		)
+	}
+
+	return dsn
+}
+
+func SetupTestPool(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+
+	dsn := testDatabaseDSN(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 

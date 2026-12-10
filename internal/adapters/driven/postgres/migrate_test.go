@@ -4,7 +4,11 @@ package postgres_test
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,8 +16,46 @@ import (
 	"time"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+func setupIsolatedSchema(t *testing.T, pool *pgxpool.Pool, baseDSN string) string {
+	t.Helper()
+
+	var suffix [6]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		t.Fatalf("generate schema suffix: %v", err)
+	}
+	schemaName := "test_" + hex.EncodeToString(suffix[:])
+	quotedSchema := pgx.Identifier{schemaName}.Sanitize()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if _, err := pool.Exec(ctx, fmt.Sprintf(`CREATE SCHEMA %s`, quotedSchema)); err != nil {
+		t.Fatalf("create isolated schema %s: %v", schemaName, err)
+	}
+
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+
+		if _, err := pool.Exec(cleanupCtx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, quotedSchema)); err != nil {
+			t.Errorf("drop isolated schema %s: %v", schemaName, err)
+		}
+	})
+
+	u, err := url.Parse(baseDSN)
+	if err != nil {
+		t.Fatalf("parse DSN: %v", err)
+	}
+	q := u.Query()
+	q.Set("search_path", schemaName)
+	u.RawQuery = q.Encode()
+
+	return u.String()
+}
 
 func migrationsPath(t *testing.T) string {
 	t.Helper()
@@ -36,25 +78,10 @@ func migrationsPath(t *testing.T) string {
 	}
 }
 
-func resetDatabaseSchema(t *testing.T, pool *pgxpool.Pool) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	_, err := pool.Exec(ctx, `
-		DROP SCHEMA public CASCADE;
-		CREATE SCHEMA public;
-	`)
-	if err != nil {
-		t.Fatalf("reset public schema: %v", err)
-	}
-}
-
 func TestMigrate_ValidationErrors(t *testing.T) {
-	dsn := os.Getenv(testDBEnv)
-	if dsn == "" {
-		t.Fatalf("%s environment variable is required", testDBEnv)
-	}
+	baseDSN := testDatabaseDSN(t)
+	pool := SetupTestPool(t)
+	dsn := setupIsolatedSchema(t, pool, baseDSN)
 
 	emptyDir := t.TempDir()
 	realDir := migrationsPath(t)
