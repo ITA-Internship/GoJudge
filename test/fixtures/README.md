@@ -51,7 +51,13 @@ Verdicts are from CON-01
 - the reference solution passes;
 - `starter.go` compiles and fails (`WRONG_ANSWER`, CON-04 T-07);
 - each negative case gets the verdict from `expected.json`;
-- nothing from `hidden_test.go` appears in `starter.go`, `statement.md` or `sample_test.go`.
+- `problem.json` has a UUID `id`, a `title`, a `difficulty` from 800 to 3500 in steps of 100 (C04-OQ-02), a `package`, a `symbol` declared in `starter.go` and positive time and memory limits;
+- no hidden test function or test case appears in `starter.go`, `sample_test.go` or `statement.md`.
+
+Hidden cases are found by parsing `hidden_test.go`: each row of a test case table is one case.
+In public Go files a case counts as copied when all of its values appear in the file, however they are written
+(keyed or positional fields, other formatting, another number base, a raw string, a named constant such as `http.StatusOK`, or call arguments).
+In `statement.md` only a row copied as written (ignoring white space) is found.
 
 ```sh
 go test ./test/fixtures/

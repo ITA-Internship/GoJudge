@@ -9,16 +9,56 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 )
 
+// problem is problem.json (CON-04 §3.2, §3.4).
 type problem struct {
-	Package string `json:"package"`
-	Limits  struct {
-		TimeMs int `json:"timeMs"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Difficulty int    `json:"difficulty"`
+	Package    string `json:"package"`
+	Symbol     string `json:"symbol"`
+	Limits     struct {
+		TimeMs   int `json:"timeMs"`
+		MemoryMb int `json:"memoryMb"`
 	} `json:"limits"`
+}
+
+var (
+	uuidPattern    = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	packagePattern = regexp.MustCompile(`^[a-z][a-z0-9]*$`)
+)
+
+// problemErrors lists what is missing or invalid in problem.json.
+func problemErrors(p problem) []string {
+	var errs []string
+	if !uuidPattern.MatchString(p.ID) {
+		errs = append(errs, "id must be a lowercase UUID")
+	}
+	if strings.TrimSpace(p.Title) == "" {
+		errs = append(errs, "title is empty")
+	}
+	// C04-OQ-02: an integer rating from 800 to 3500 in steps of 100.
+	if p.Difficulty < 800 || p.Difficulty > 3500 || p.Difficulty%100 != 0 {
+		errs = append(errs, "difficulty must be 800..3500 in steps of 100")
+	}
+	if !packagePattern.MatchString(p.Package) {
+		errs = append(errs, "package must be a lowercase Go package name")
+	}
+	if strings.TrimSpace(p.Symbol) == "" {
+		errs = append(errs, "symbol is empty")
+	}
+	if p.Limits.TimeMs <= 0 {
+		errs = append(errs, "limits.timeMs must be positive")
+	}
+	if p.Limits.MemoryMb <= 0 {
+		errs = append(errs, "limits.memoryMb must be positive")
+	}
+	return errs
 }
 
 var negativeCases = map[string]string{
@@ -82,8 +122,11 @@ func loadProblem(t *testing.T, dir string) problem {
 	t.Helper()
 	var p problem
 	readJSON(t, filepath.Join(dir, "problem.json"), &p)
-	if p.Package == "" || p.Limits.TimeMs <= 0 {
-		t.Fatal("problem.json needs a package and a positive time limit")
+	if errs := problemErrors(p); len(errs) > 0 {
+		t.Fatalf("problem.json: %s", strings.Join(errs, "; "))
+	}
+	if !strings.Contains(read(t, filepath.Join(dir, "starter.go")), p.Symbol) {
+		t.Fatalf("starter.go does not declare %q", p.Symbol)
 	}
 	if read(t, filepath.Join(dir, "statement.md")) == "" {
 		t.Fatal("statement.md is empty")
@@ -113,34 +156,25 @@ func expectedVerdicts(t *testing.T, dir string) map[string]string {
 
 func checkHiddenContent(t *testing.T, dir string) {
 	t.Helper()
-	var public string
-	for _, f := range []string{"starter.go", "statement.md", "sample_test.go"} {
-		public += read(t, filepath.Join(dir, f))
+	hidden, err := parseHidden(read(t, filepath.Join(dir, "hidden_test.go")))
+	if err != nil {
+		t.Fatal(err)
 	}
-	secrets := hiddenLines(read(t, filepath.Join(dir, "hidden_test.go")))
-	if len(secrets) < 2 {
+	if len(hidden.cases) < 2 {
 		t.Fatal("no hidden test cases found")
 	}
-	for _, secret := range secrets {
-		if strings.Contains(public, secret) {
-			t.Errorf("public files contain hidden content: %s", secret)
+	for _, f := range []string{"starter.go", "sample_test.go"} {
+		leaks, err := hidden.leaksInGo(read(t, filepath.Join(dir, f)))
+		if err != nil {
+			t.Fatalf("%s: %v", f, err)
+		}
+		for _, leak := range leaks {
+			t.Errorf("%s contains hidden content: %s", f, leak)
 		}
 	}
-}
-
-// hiddenLines returns the test function names and test case rows.
-func hiddenLines(source string) []string {
-	var lines []string
-	for _, line := range strings.Split(source, "\n") {
-		line = strings.TrimSpace(line)
-		if rest, ok := strings.CutPrefix(line, "func "); ok {
-			name, _, _ := strings.Cut(rest, "(")
-			lines = append(lines, name)
-		} else if strings.HasPrefix(line, "{") {
-			lines = append(lines, line)
-		}
+	for _, leak := range hidden.leaksInText(read(t, filepath.Join(dir, "statement.md"))) {
+		t.Errorf("statement.md contains hidden content: %s", leak)
 	}
-	return lines
 }
 
 // judge compiles one solution with the problem's tests, runs them and
@@ -224,5 +258,42 @@ func readJSON(t *testing.T, path string, v any) {
 	t.Helper()
 	if err := json.Unmarshal([]byte(read(t, path)), v); err != nil {
 		t.Fatalf("%s: %v", path, err)
+	}
+}
+
+func TestProblemValidation(t *testing.T) {
+	valid := func() problem {
+		var p problem
+		p.ID = "d916c178-d2d9-4f44-96c3-44b5d33a9cfb"
+		p.Title = "Binary Search"
+		p.Difficulty = 800
+		p.Package = "binarysearch"
+		p.Symbol = "func BinarySearch(nums []int, target int) int"
+		p.Limits.TimeMs = 2000
+		p.Limits.MemoryMb = 256
+		return p
+	}
+	if errs := problemErrors(valid()); len(errs) > 0 {
+		t.Fatalf("valid problem: %v", errs)
+	}
+	broken := map[string]func(*problem){
+		"no id":            func(p *problem) { p.ID = "" },
+		"id not a UUID":    func(p *problem) { p.ID = "binary-search" },
+		"no title":         func(p *problem) { p.Title = " " },
+		"no difficulty":    func(p *problem) { p.Difficulty = 0 },
+		"difficulty step":  func(p *problem) { p.Difficulty = 850 },
+		"difficulty range": func(p *problem) { p.Difficulty = 3600 },
+		"no package":       func(p *problem) { p.Package = "" },
+		"bad package":      func(p *problem) { p.Package = "Binary-Search" },
+		"no symbol":        func(p *problem) { p.Symbol = "" },
+		"no time limit":    func(p *problem) { p.Limits.TimeMs = 0 },
+		"no memory limit":  func(p *problem) { p.Limits.MemoryMb = 0 },
+	}
+	for name, breakIt := range broken {
+		p := valid()
+		breakIt(&p)
+		if len(problemErrors(p)) == 0 {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }
