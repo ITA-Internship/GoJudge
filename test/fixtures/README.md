@@ -54,9 +54,17 @@ Verdicts are from CON-01
 - `problem.json` has a UUID `id`, a `title`, a `difficulty` from 800 to 3500 in steps of 100 (C04-OQ-02), a `package`, a `symbol` declared in `starter.go` and positive time and memory limits;
 - no hidden test function or test case appears in `starter.go`, `sample_test.go` or `statement.md`.
 
-Hidden cases are found by parsing `hidden_test.go`: each row of a test case table is one case.
-In public Go files a case counts as copied when all of its values appear in the file, however they are written
-(keyed or positional fields, other formatting, another number base, a raw string, a named constant such as `http.StatusOK`, or call arguments).
+`hidden_test.go` is parsed for three kinds of hidden content:
+
+- test function names;
+- test cases: each row of a test case table;
+- data code: any other expression that holds a constant other than `0`, `1`, `-1`, `""`, `true` or `false`,
+  such as `make([]int, 100000)` or `i*2 - 100000` (calls such as `t.Errorf` are not data).
+
+Both sides are compared in a normal form: constants are replaced by their values and variables are renamed in order,
+so keyed or positional fields, formatting, number base, raw strings, named constants such as `http.StatusOK`
+and variable names do not matter. In public Go files a case counts as copied when all of its values appear in the file;
+a variable in a row (such as `largeArr`) is checked through the code that builds it.
 In `statement.md` only a row copied as written (ignoring white space) is found.
 
 ```sh
