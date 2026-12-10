@@ -39,6 +39,7 @@ Example access-log line:
 | `addr` | string | Listen address, logged once at server startup. |
 | `check` | string | Name of a failed readiness check (for example `postgres`). |
 | `error` | string | Error text of a failed readiness check. Must not contain credentials. |
+| `reason_code` | string | Fixed code describing why authentication failed (never contains token or parser details). |
 
 Handlers may add other structured fields (for example `component`), provided they follow the rules below. Add any new field to this table in the same pull request.
 
