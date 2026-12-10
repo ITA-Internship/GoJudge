@@ -6,8 +6,7 @@ import (
 )
 
 // UserRepository is the data access that provisioning needs (CON-05 U-1, U-2).
-// It is defined here so auth does not import the postgres adapter; a thin
-// adapter over the INF-05 repository satisfies it.
+// It is defined here so core/user does not import the postgres adapter
 type UserRepository interface {
 	// ProvisionUser inserts the user if absent and
 	// always returns the single stored row for the subject.
@@ -20,7 +19,7 @@ type userProvisioning struct {
 	repo UserRepository
 }
 
-// NewUserProvisioner returns a UserProvisioner backed by repo.
+// NewUserProvisioner returns a Provisioner backed by repo.
 func NewUserProvisioner(repo UserRepository) Provisioner {
 	return &userProvisioning{repo: repo}
 }
@@ -31,7 +30,7 @@ func NewUserProvisioner(repo UserRepository) Provisioner {
 func (u *userProvisioning) Provision(ctx context.Context, claims IdentityClaims) (User, error) {
 	user, err := u.repo.ProvisionUser(ctx, claims.Subject, claims.Email, claims.DisplayName)
 	if err != nil {
-		return User{}, fmt.Errorf("auth: provision user: %w", err)
+		return User{}, fmt.Errorf("core: provision user: %w", err)
 	}
 
 	// The repository skips the write when nothing changed.
@@ -43,7 +42,7 @@ func (u *userProvisioning) Provision(ctx context.Context, claims IdentityClaims)
 		user.DisplayName = keepStored(claims.DisplayName, user.DisplayName)
 
 		if err := u.repo.RefreshProfile(ctx, user.ID, user.Email, user.DisplayName); err != nil {
-			return User{}, fmt.Errorf("auth: refresh user profile: %w", err)
+			return User{}, fmt.Errorf("core: refresh user profile: %w", err)
 		}
 	}
 
