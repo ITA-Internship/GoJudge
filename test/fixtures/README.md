@@ -18,8 +18,31 @@ testdata/<problem>/
   negative/<case>/expected.json   // {"verdict": "..."}
 ```
 
-Negative cases: `wrong-answer`, `compile-error`, `runtime-error`, `timeout`
 Only standard library is used (C04-OQ-12 is open)
+
+## Negative cases
+
+Every problem has the same four cases:
+
+| Case | Verdict | The solution |
+|------|---------|--------------|
+| `wrong-answer` | `WRONG_ANSWER` | compiles and runs, but returns a wrong result |
+| `compile-error` | `COMPILATION_ERROR` | does not compile with the tests |
+| `runtime-error` | `RUNTIME_ERROR` | panics |
+| `timeout` | `TIME_LIMIT_EXCEEDED` | does not finish within the time limit |
+
+## Usage
+
+To check a solution against a problem:
+
+1. Put the solution as `solution.go` next to `sample_test.go` and `hidden_test.go`, in the package from `problem.json`
+2. Run `go test` with the time limit from `problem.json`
+3. Compare the verdict with the expected one:
+   - `reference/solution.go`: `ACCEPTED`;
+   - `starter.go`: `WRONG_ANSWER`;
+   - `negative/<case>/solution.go`: the verdict in `expected.json`
+
+Verdicts are from CON-01
 
 ## Validation
 
