@@ -12,7 +12,7 @@ All Sprint 3 committed and stretch work is mentor-confirmed complete. Pending me
 
 | ID | Backlog | Title | Pair | PD | Scope |
 |---|---|---|---|---:|---|
-| S4-01 | SPEC-F03 | [SPEC-F03] Approve problem details specification | A | 1.5 | Committed |
+| S4-01 | SPEC-F03 | [SPEC-F03] Approve problem details specification | D | 1.5 | Committed |
 | S4-02 | F01-03 | [F01-03] Implement sign-in and sign-out UI | A | 1.5 | Committed |
 | S4-03 | F02-03 | [F02-03] Implement problem catalogue UI | A | 1.5 | Committed |
 | S4-04 | F03-02 | [F03-02] Implement problem details UI and editor integration | A | 1.5 | Committed |
@@ -37,7 +37,7 @@ All Sprint 3 committed and stretch work is mentor-confirmed complete. Pending me
 ### S4-01: [SPEC-F03] Approve problem details specification
 
 **Label:** `type:feature`  
-**Responsible pair:** A  
+**Responsible pair:** D  
 **Estimate:** 1.5 PD  
 **Commitment:** Committed
 

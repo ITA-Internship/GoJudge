@@ -32,7 +32,7 @@ Holidays: 24–27 December. Working dates: 14–18, 21–23 and 28–29 December
 
 | Sprint ID | Backlog ID | Task | Pair | PD |
 |---|---|---|---|---:|
-| S4-01 | SPEC-F03 | Approve problem details specification | A | 1.5 |
+| S4-01 | SPEC-F03 | Approve problem details specification | D | 1.5 |
 | S4-02 | F01-03 | Sign-in / sign-out UI | A | 1.5 |
 | S4-03 | F02-03 | Catalogue UI | A | 1.5 |
 | S4-04 | F03-02 | Problem details UI and editor integration | A | 1.5 |
