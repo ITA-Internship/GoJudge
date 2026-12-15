@@ -130,10 +130,13 @@ Frontend lives in [`web/`](web/). It needs Node.js; the version is in [`web/.nvm
 
 ```bash
 cd web
+cp .env.example .env.local # fill in public Auth0 SPA settings (git-ignored)
 npm ci # install the exact versions from package-lock.json
 npm run build # type-check and build into web/dist/
-npm run dev # optional: start the server
+npm run dev # optional: start the server (proxies /api/ to http://localhost:8080)
 ```
+
+For local sign-in with Auth0, configure the SPA application with `http://localhost:5173` in **Allowed Callback URLs**, **Allowed Logout URLs**, and **Allowed Web Origins**, and set `VITE_AUTH0_AUDIENCE` to the GoJudge API identifier.
 
 ## Development Workflow
 
