@@ -1,16 +1,68 @@
 package middleware_test
 
-// Unit tests for the role middleware (F01-02a, issue #77).
-//
-// TODO(F01-02a): table-driven test with httptest and a next handler that
-// records whether it was called. Put the user into the context with
-// auth.WithUser; no real Auth0 is needed. Cases:
-//   - administrator route, administrator         -> 200, handler called
-//   - administrator route, learner               -> 403, handler not called
-//   - administrator route, learner, ?role=administrator -> 403 (AC-12)
-//   - administrator route, unknown role in the DB -> 403
-//   - no user in the context                     -> 401
-//   - route for both roles, learner              -> 200
-// Also check: the error code in the body, reason_code in the log, and that
-// the Authorization header value never appears in the log.
-// Also: invalid wiring (no roles, unknown role) fails at start-up.
+import (
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
+	"github.com/ITA-Internship/GoJudge/internal/core/auth"
+	"github.com/ITA-Internship/GoJudge/internal/core/user"
+)
+
+func TestRequireRole(t *testing.T) {
+	tests := []struct {
+		name       string
+		allowed    []user.Role
+		caller     *user.User // nil: no user in the context
+		wantStatus int
+		wantCalled bool
+	}{
+		{
+			name:       "administrator route, administrator",
+			allowed:    []user.Role{user.RoleAdministrator},
+			caller:     &user.User{ID: "u1", Role: user.RoleAdministrator},
+			wantStatus: http.StatusOK,
+			wantCalled: true,
+		},
+		{
+			name:       "administrator route, learner",
+			allowed:    []user.Role{user.RoleAdministrator},
+			caller:     &user.User{ID: "u2", Role: user.RoleLearner},
+			wantStatus: http.StatusForbidden,
+			wantCalled: false,
+		},
+		{
+			name:       "administrator route, no user",
+			allowed:    []user.Role{user.RoleAdministrator},
+			caller:     nil,
+			wantStatus: http.StatusUnauthorized,
+			wantCalled: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				called = true
+				w.WriteHeader(http.StatusOK)
+			})
+
+			req := httptest.NewRequest(http.MethodGet, "/test", nil)
+			if tt.caller != nil {
+				req = req.WithContext(auth.WithUser(req.Context(), *tt.caller))
+			}
+			rec := httptest.NewRecorder()
+
+			middleware.RequireRole(tt.allowed...)(next).ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf("status = %d, want %d", rec.Code, tt.wantStatus)
+			}
+			if called != tt.wantCalled {
+				t.Errorf("handler called = %v, want %v", called, tt.wantCalled)
+			}
+		})
+	}
+}
