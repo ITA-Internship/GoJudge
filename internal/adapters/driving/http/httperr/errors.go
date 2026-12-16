@@ -7,6 +7,7 @@ import (
 
 const (
 	CodeUnauthorized       = "unauthorized"
+	CodeForbidden          = "forbidden"
 	CodeServiceUnavailable = "service_unavailable"
 )
 
