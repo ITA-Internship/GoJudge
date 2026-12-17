@@ -100,3 +100,16 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+  sqlc:
+    name: sqlc
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: sqlc-dev/setup-sqlc@v3
+        with:
+          sqlc-version: '1.31.1'
+      - name: Vet SQL queries
+        run: sqlc vet
+      - name: Verify up to date
+        run: sqlc diff
+      
