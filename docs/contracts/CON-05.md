@@ -401,7 +401,132 @@ A step counts as agreed when every pair marked "Pending" in its column has recor
 
 ---
 
-## 6. Change Log
+## 6. Submission schema
+
+### 6.1 `submissions` Schema & Traceability
+
+| Field | Type | Nullable | Default | Constraints & Traceability |
+|---|---|---|---|---|
+| `id` | `UUID` | NO | `gen_random_uuid()` | `PRIMARY KEY`. Also serves as `idempotency_key` and Kubernetes Job name seed. |
+| `user_id` | `UUID` | NO | — | `NOT NULL REFERENCES users (id) ON DELETE RESTRICT`. Owner derived strictly from `F01` auth context. |
+| `problem_id` | `UUID` | NO | — | `NOT NULL REFERENCES problems (id) ON DELETE RESTRICT`. Must reference a `published` problem on creation. |
+| `source_code` | `TEXT` | NO | — | Submitted Go code; never sent through RabbitMQ and never logged. Must satisfy `octet_length(source_code) BETWEEN 1 AND 65536` (64 KiB), no NUL bytes, and non-blank. |
+| `state` | `TEXT` | NO | `'QUEUED'` | Lifecycle state. Constrained via `submissions_state_verdict_chk`. |
+| `verdict` | `TEXT` | YES | `NULL` | Evaluation verdict. Nullable because `QUEUED`, `RUNNING`, and `CANCELLED` require `NULL`. Constrained via `submissions_state_verdict_chk`. |
+| `attempt` | `INTEGER` | NO | `0` | Evaluation claim counter. `CHECK (attempt >= 0)` (upper bound `3` enforced by orchestrator). Fencing token for worker writes. |
+| `created_at` | `TIMESTAMPTZ` | NO | `now()` | Time received; maps to `submitted_at`|
+| `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Updated explicitly by the application on every `UPDATE`. |
+
+#### Resolved Open Questions for this Slice
+- **`C05-OQ-20` (Duplicate active submission scope):** Proposed default for agreement: **one active (`QUEUED` or `RUNNING`) submission per `(user_id, problem_id)`**
+- **`C05-OQ-21` (`problem_id` FK & type):** Resolved as `UUID REFERENCES problems (id) ON DELETE RESTRICT`.
+- **`C05-OQ-22` (`ON DELETE` policy):** Resolved as `RESTRICT` for both `user_id` and `problem_id` (preserves submission history; unpublishing uses `problems.status = 'draft'`, never `DELETE`).
+- **`C05-OQ-23` (`source_code` max size):** `65536` bytes (64 KiB) enforced in API (`413 Content Too Large`) and as a DB safety bound (`CHECK (octet_length(source_code) BETWEEN 1 AND 65536)`).
+- **`C05-OQ-24` (Max attempts):** `3` total attempts. Orchestrator transitions to `FAILED` / `INTERNAL_ERROR` once `attempt > 3`.
+
+### 6.2 Reference DDL
+
+```sql
+CREATE TABLE submissions (
+    id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id     UUID        NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    problem_id  UUID        NOT NULL REFERENCES problems (id) ON DELETE RESTRICT,
+    source_code TEXT        NOT NULL,
+    state       TEXT        NOT NULL DEFAULT 'QUEUED',
+    verdict     TEXT,
+    attempt     INTEGER     NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT submissions_source_code_size_chk CHECK (octet_length(source_code) BETWEEN 1 AND 65536),
+    CONSTRAINT submissions_attempt_chk          CHECK (attempt >= 0),
+    CONSTRAINT submissions_state_verdict_chk    CHECK (
+         (state IN ('QUEUED', 'RUNNING', 'CANCELLED') AND verdict IS NULL)
+      OR (state = 'COMPLETED' AND verdict IS NOT NULL AND verdict IN (
+            'ACCEPTED', 'WRONG_ANSWER', 'COMPILATION_ERROR', 'RUNTIME_ERROR',
+            'TIME_LIMIT_EXCEEDED', 'MEMORY_LIMIT_EXCEEDED', 'OUTPUT_LIMIT_EXCEEDED'))
+      OR (state = 'FAILED' AND verdict IS NOT NULL AND verdict = 'INTERNAL_ERROR')
+    )
+);
+
+CREATE UNIQUE INDEX submissions_one_active_per_user_problem
+  ON submissions (user_id, problem_id)
+  WHERE state IN ('QUEUED', 'RUNNING');
+```
+
+### 6.3 State/Verdict Invariants & Attempt Fencing
+
+1. **Valid `(state, verdict)` pairs:** Enforced in DB by `submissions_state_verdict_chk`
+   - `QUEUED`, `RUNNING`, `CANCELLED` → `verdict IS NULL`
+   - `COMPLETED` → one of the test verdicts
+   - `FAILED` → `'INTERNAL_ERROR'` only
+
+2. **Atomic claim:**
+   ```sql
+   UPDATE submissions
+   SET state = 'RUNNING', attempt = attempt + 1, updated_at = now()
+   WHERE id = $1 AND state IN ('QUEUED', 'RUNNING')
+   RETURNING attempt;
+   ```
+   - `0` rows returned → already terminal (`COMPLETED`, `FAILED`, `CANCELLED`); skip and acknowledge.
+   - Returned `attempt` is the run's **fencing token**.
+   - If returned `attempt > 3`, orchestrator immediately executes a fenced terminal write to `FAILED` / `INTERNAL_ERROR`.
+
+3. **Fenced terminal write:**
+   ```sql
+   UPDATE submissions
+   SET state = $2, verdict = $3, updated_at = now()
+   WHERE id = $1 AND state = 'RUNNING' AND attempt = $4;
+   ```
+   - Stale workers from an earlier attempt affect `0` rows and are ignored.
+   - Once a terminal state is written, `state = 'RUNNING'` is false for all subsequent writes.
+
+4. **Fenced infrastructure retry (`RUNNING → QUEUED`):**
+   ```sql
+   UPDATE submissions
+   SET state = 'QUEUED', updated_at = now()
+   WHERE id = $1 AND state = 'RUNNING' AND attempt = $2;
+   ```
+
+5. **Cancellation (`QUEUED | RUNNING → CANCELLED`):**
+   User-initiated, not attempt-fenced:
+   ```sql
+   UPDATE submissions
+   SET state = 'CANCELLED', verdict = NULL, updated_at = now()
+   WHERE id = $1 AND state IN ('QUEUED', 'RUNNING');
+   ```
+   Any in-flight worker finishing after cancellation affects `0` rows.
+
+
+### 6.4 Applicable Dispatch & Result Requirements
+
+- **Dispatch:**
+  - Publish payload contains IDs only: `schema_version: 1`, `submission_id`, `problem_id`, `user_id`, `submitted_at`, with `idempotency_key = submission_id`.
+  - `source_code` is read directly from PostgreSQL never sent via RabbitMQ.
+  - Message acknowledgement happens **only after** the state/verdict write commits in PostgreSQL.
+  - Exact DB-to-broker consistency mechanism remains governed by `DEC-12`.
+- **Result write coupling:**
+  - The authoritative verdict lives in `submissions.verdict`.
+  - When `results` is implemented in a later slice, its row must be inserted in the **same DB transaction** as the terminal `UPDATE` on `submissions`, only when that `UPDATE` affects `1` row, copying `results.attempt = $fencing_attempt`.
+
+
+### 6.5 Verification Scenarios
+
+- **Valid rows:** `QUEUED`/`NULL`, `RUNNING`/`NULL`, `CANCELLED`/`NULL`, `COMPLETED`/`ACCEPTED` (and other 6 test verdicts), `FAILED`/`INTERNAL_ERROR`.
+- **Rejected by DB constraints:**
+  - `COMPLETED` + `NULL` → rejected by `submissions_state_verdict_chk`.
+  - `FAILED` + `NULL` or `FAILED` + `WRONG_ANSWER` → rejected.
+  - `QUEUED` + `ACCEPTED` or `CANCELLED` + `INTERNAL_ERROR` → rejected.
+  - `octet_length(source_code) = 0` or `> 65536` → rejected.
+  - `attempt = -1` → rejected.
+  - Deleting a `users` or `problems` row that has submissions → rejected (`ON DELETE RESTRICT`).
+- **Concurrency & ownership:**
+  - Two concurrent `POST`s for the same active key → second hits SQLSTATE `23505` → API returns `409 Conflict` (`submission_in_progress`).
+  - Stale worker finishing with `attempt = 1` after a crash-recovery claim incremented `attempt = 2` → `0` rows updated.
+  - Worker finishing after `CANCELLED` → `0` rows updated (`state = 'RUNNING'` fails).
+  - Learner B calling `GET /api/v1/submissions/{id}` owned by Learner A → `404 Not Found` (`SPEC-F06` FR-09).
+---
+
+## 7. Change Log
 
 | Date | Change | Author |
 |---|---|---|
