@@ -8,11 +8,11 @@
 |------------------|------------------------------------------------------------------|
 | Feature ID       | F07                                                              |
 | Title            | Automated judge                                                  |
-| Status           | Draft                                                            |
-| Responsible pair | Pair D                                    |
-| Reviewer pair    | TBD (must differ from Pair D)                                    |
+| Status           | In Review                                                        |
+| Responsible pair | Pair D                                                           |
+| Reviewer pair    | Pair A                                                           |
 | GitHub Issue     | [issue #92](https://github.com/ITA-Internship/GoJudge/issues/92) |
-| Last updated     | 2026-12-15                                                       |
+| Last updated     | 2026-12-17                                                       |
 
 ---
 
@@ -68,7 +68,7 @@
 | FR-08 | The judge shall create each Job with `backoffLimit: 0`, so Kubernetes does not retry on its own. |
 | FR-09 | After the Job finishes, the judge shall classify the result by the table in §8. A test failure is written as `COMPLETED` with its verdict and is never retried. |
 | FR-10 | The judge shall report `TIME_LIMIT_EXCEEDED` only when test execution exceeds its time limit. Pod startup and compilation do not count against it. A Job deadline reached before the container started is an infrastructure failure. |
-| FR-11 | The judge shall report `ACCEPTED` only if every expected test of the problem reported a pass. If the code compiled and expected tests are missing from the result (for example, the code called `os.Exit`), the verdict is `RUNTIME_ERROR`, not an infrastructure failure. |
+| FR-11 | The judge shall report `ACCEPTED` only if every expected test of the problem reported a pass. If the code compiled, no time, memory or output limit was exceeded, and expected tests are missing from the result (for example, the code called `os.Exit`), the verdict is `RUNTIME_ERROR`, not an infrastructure failure. |
 | FR-12 | On an infrastructure failure the handler shall return an error, so the `Retry` middleware (CON-02 §6: 1 s, 2 s) calls it again. Each call takes the submission (`attempt + 1`), deletes the previous Job of this submission, and creates a new one. The Job name stays derived from `submission_id`. |
 | FR-13 | After the third failed attempt the judge shall write `FAILED` with `INTERNAL_ERROR` and acknowledge the message. If a take returns `attempt` above 3 (redelivery after a crash), the judge shall write the same result without starting a Job. |
 | FR-14 | The judge shall read hidden tests only to pass them into the Job. Hidden content (CON-04 §2) shall not appear in any learner-facing data. |
@@ -84,6 +84,12 @@
 | FR-24 | Compilation shall have its own time budget, separate from the learner's time limit. |
 | FR-25 | The judge shall evaluate up to N submissions concurrently. N is configurable and shall not exceed what the cluster can schedule with the requests of FR-22. Further submissions wait in `submissions.dispatch` as `QUEUED`, where no Job deadline is running. |
 | FR-26 | The judge shall collect the result before the Job is cleaned up, and finished Jobs shall be removed automatically (TTL). |
+| FR-27 | A Pod evicted because learner code exceeded the `/tmp` size limit shall be reported as `RUNTIME_ERROR` and not retried. Other evictions remain infrastructure failures. |
+| FR-28 | The judge shall read at most a fixed number of bytes from the Pod log (`PodLogOptions.LimitBytes`), as a second layer behind the output wrapper. The wrapper shall be set non-dumpable (`PR_SET_DUMPABLE=0`) to make writing to `/proc/1/fd/1` harder. If the log reaches this byte limit, or was cut by the output limit, the verdict is `OUTPUT_LIMIT_EXCEEDED` with no retry. This check takes priority over FR-11 (missing expected tests). |
+| FR-29 | The judge shall use its own database user. It can read submissions, problem tests and problem limits, update the state, verdict and attempt of a submission, and insert results. It has no access to other tables. |
+| FR-30 | In Kubernetes the judge can only manage its own runs (Jobs, their Pods, logs and input files), and only in one dedicated namespace. That namespace contains no secrets. The judge service itself runs outside it. |
+| FR-31 | After a run, no Job, Pod or object holding learner code or tests (for example a ConfigMap) shall remain in the cluster. |
+| FR-32 | The judge shall not be exposed to public use until the adversarial tests (F07-07) pass and the security review of the isolation mechanism (HRD-01) is done (MVP proposal §7). |
 
 ---
 
@@ -197,6 +203,54 @@
 - **When** the judge consumes them
 - **Then** N submissions are `RUNNING` at the same time, the rest stay `QUEUED`, and each is taken when a running one finishes.
 
+### AC-19 – Filling `/tmp` is a learner failure
+
+- **Given** learner code that fills the temporary folder `/tmp` over its size limit, so that Kubernetes stops the run
+- **When** the judge classifies the result
+- **Then** the verdict is `RUNTIME_ERROR`, exactly one Job was created, and no retry happens.
+
+### AC-20 – Output limit cannot be bypassed
+
+- **Given** learner code that tries to get around the output limit by writing a large text straight to the container output (`/proc/1/fd/1`), past the wrapper that cuts it
+- **When** the judge collects the result
+- **Then** the judge reads no more than the byte limit of FR-28, the verdict is `OUTPUT_LIMIT_EXCEEDED`, even if no test result is in the part it read, and no retry happens.
+
+### AC-21 – Fork bomb stays inside the run
+
+- **Given** learner code that keeps starting new processes without end (a fork bomb)
+- **When** the judge evaluates it
+- **Then** the verdict is a test verdict other than `ACCEPTED`, not `INTERNAL_ERROR`, the node stays healthy and other runs finish normally.
+
+### AC-22 – Reading hidden test files leaks nothing
+
+- **Given** learner code that, instead of solving the task, looks for the hidden test files and prints what it finds
+- **When** the judge evaluates it
+- **Then** even if the code can read test files, nothing it prints appears in any learner-facing data or log.
+
+### AC-23 – No secrets inside the run
+
+- **Given** learner code that looks for passwords and access keys in its environment variables and files
+- **When** it runs in a judge Job
+- **Then** it finds no database or broker credentials, no service-account token and no application secrets.
+
+### AC-24 – Nothing remains after a run
+
+- **Given** a finished, failed or retried submission
+- **When** cleanup has completed
+- **Then** the judge namespace holds no Job, Pod or input object of that submission.
+
+### AC-25 – The judge has only the rights it needs
+
+- **Given** the credentials of the judge service
+- **When** they are used to read another database table, or to read secrets or manage objects in another namespace
+- **Then** every such attempt is refused.
+
+### AC-26 – No public use before the security gate
+
+- **Given** the judge is not yet reviewed
+- **When** a release for public use is proposed
+- **Then** it is allowed only with a passing adversarial test run and a completed security review on record.
+
 ---
 
 ## 6. Technical Design *(Required)*
@@ -264,7 +318,7 @@ States and verdicts are defined in [CON-01](../../docs/contracts/CON-01.md). Tra
 | `QUEUED` | `RUNNING` | Judge takes the message | Atomic update, `attempt + 1` |
 | `RUNNING` | `RUNNING` | Redelivery or infrastructure retry | Taken again, `attempt + 1`; the state does not go back to `QUEUED` |
 | `RUNNING` | `COMPLETED` | Evaluation finished | Verdict is a test verdict (CON-01 §2); written only if state is still `RUNNING` and `attempt` matches this run's take (FR-04) |
-| `RUNNING` | `FAILED` | Infrastructure failure, `attempt` above 3 | Verdict `INTERNAL_ERROR` |
+| `RUNNING` | `FAILED` | Third attempt ends in an infrastructure failure, or a take returns `attempt` above 3 | Verdict `INTERNAL_ERROR` (FR-13) |
 | `QUEUED` / `RUNNING` | `CANCELLED` | User cancels | Mechanism open (see §11, question 1) |
 | any terminal | - | Any further update | Ignored |
 
@@ -280,15 +334,16 @@ Classes and verdicts are defined in CON-01 §2 and §3. This table maps what the
 
 | Observed result | Class | Result | Retried |
 |-----------------|-------|--------|---------|
-| Job `Complete`, exit 0, tests run, none failed | Test | `COMPLETED` / `ACCEPTED` | No |
+| Job `Complete`, exit 0, every expected test reported a pass | Test | `COMPLETED` / `ACCEPTED` | No |
 | Tests ran, at least one failed | Test | `COMPLETED` / `WRONG_ANSWER` | No |
 | Code does not compile | Test | `COMPLETED` / `COMPILATION_ERROR` | No |
 | Panic or non-zero exit outside a failed assertion | Test | `COMPLETED` / `RUNTIME_ERROR` | No |
 | Test execution exceeded its time limit | Test | `COMPLETED` / `TIME_LIMIT_EXCEEDED` | No |
 | Container `OOMKilled` (exit 137) | Test | `COMPLETED` / `MEMORY_LIMIT_EXCEEDED` | No |
-| Output cut by the output limit (truncation marker) | Test | `COMPLETED` / `OUTPUT_LIMIT_EXCEEDED` | No |
+| Output cut by the output limit (truncation marker), or log reached the byte limit of FR-28; takes priority over missing expected tests | Test | `COMPLETED` / `OUTPUT_LIMIT_EXCEEDED` | No |
 | Pod never started (image pull error, pending) or deadline reached before the container started | Infrastructure | `FAILED` / `INTERNAL_ERROR` after retries | Yes |
-| Pod evicted, node lost, node memory pressure | Infrastructure | `FAILED` / `INTERNAL_ERROR` after retries | Yes |
+| Pod evicted because `/tmp` exceeded its size limit | Test | `COMPLETED` / `RUNTIME_ERROR` | No |
+| Pod evicted for any other reason, node lost, node memory pressure | Infrastructure | `FAILED` / `INTERNAL_ERROR` after retries | Yes |
 | Code compiled, but expected tests did not report (for example, `os.Exit`) | Test | `COMPLETED` / `RUNTIME_ERROR` | No |
 | Database or Kubernetes API error, judge crash | Infrastructure | `FAILED` / `INTERNAL_ERROR` after retries | Yes |
 
@@ -311,9 +366,9 @@ How `WRONG_ANSWER` and `RUNTIME_ERROR` are told apart (both can exit 1), and how
 
 ## 9. Security Considerations *(Required)*
 
-- [ ] **Authentication:** TBD
-- [ ] **Authorisation:** TBD
-- [ ] **Input validation:** TBD
+- [x] **Authentication:** The judge has no HTTP endpoints; learners are authenticated by F06. The judge connects to PostgreSQL, RabbitMQ and Kubernetes with its own credentials.
+- [x] **Authorisation:** Least privilege in the database and in Kubernetes (FR-29, FR-30). The concrete cluster settings belong to INF-10.
+- [x] **Input validation:** The message is checked against the CON-02 schema and version. `problem_id` and `source_code` are taken from the database, not from the message. Learner code and Pod output are untrusted data: they are never placed into a shell command or a file name, and output is read with a size limit (FR-28).
 - [x] **Sensitive data:** Hidden tests (code, inputs, expected outputs, fixtures, names) and the output of hidden-test runs are never returned to a learner and never written to a log (FR-14 to FR-18; CON-04 V-02 to V-05, V-11, V-12). Only the judge and administrator endpoints read hidden assets (CON-04 V-04). Learner source code is not logged.
 - [x] **Execution isolation:** gVisor with `network=none` plus the Pod settings of FR-19 to FR-22. CON-04 V-06 (learner code must not read hidden test assets) is required but its enforcement is open (C04-OQ-09).
 
@@ -324,8 +379,8 @@ How `WRONG_ANSWER` and `RUNTIME_ERROR` are told apart (both can exit 1), and how
 | Test execution time | 5 s | Per problem | Job deadline verified (E11); a separate test time limit was not measured |
 | Memory (request = limit) | 512Mi | Per problem | Verified on the host, one probe Pod (E17) |
 | CPU (request = limit) | 1 core | Platform | Limit verified on the host, one probe Pod (E16); request = limit not measured |
-| `/tmp` | 256Mi | Platform | Verified writable only there (E12); size limit not measured |
-| Output | 1 MiB | Platform | Verified (E13) |
+| `/tmp` | 256Mi | Platform | Verified writable only there (E12); size limit and eviction not measured |
+| Output | 1 MiB | Platform | Wrapper verified (E13); bypass through `/proc/1/fd/1` not tested (SPK-01 §5) |
 | Processes | Value set by F07-02a (SPK-06 used 128) | Platform | Not verified (E14, E15) |
 | Compile time budget | Value set by F07-02a | Platform | Not measured |
 | Job `activeDeadlineSeconds` | Covers startup, compile and tests; value set by F07-02a | Platform | Mechanism verified (E11) |
@@ -356,6 +411,14 @@ Under gVisor, figures measured inside the sandbox are not evidence that a limit 
 | AC-16 | Integration (cluster) | Judge a CPU-bound reference solution alone and under maximum concurrency; assert the same verdict (TST-03) | Yes |
 | AC-17 | Integration (cluster) | Judge a slow-to-compile reference solution; assert the verdict is not `TIME_LIMIT_EXCEEDED` | Yes |
 | AC-18 | Integration | Mock executor that blocks; publish more than N messages; assert exactly N submissions `RUNNING` and the rest `QUEUED`, then release and assert all complete (TST-03 on staging) | Yes |
+| AC-19 | Adversarial (cluster) | Fill `/tmp` past its limit; assert `RUNTIME_ERROR` and one Job (F07-07) | Yes |
+| AC-20 | Adversarial (cluster) | Flood `/proc/1/fd/1`; assert the bytes read are bounded and the verdict is `OUTPUT_LIMIT_EXCEEDED` (F07-07) | Yes |
+| AC-21 | Adversarial (cluster) | SPK-06 process fixture through the production Job builder; assert a test verdict, a healthy node and a normal parallel run (F07-07) | Yes |
+| AC-22 | Adversarial (cluster) | Submit code that looks for test files and prints them; search learner-facing data and logs (CON-04 §5.2 V-06, F07-07) | Yes |
+| AC-23 | Adversarial (cluster) | Submit code that prints its environment variables and mounted files; assert no credentials or tokens (F07-07) | Yes |
+| AC-24 | Integration (cluster) | List the namespace after successful, failed and retried runs; assert it is empty of judge objects | Yes |
+| AC-25 | Integration (cluster) | Try the forbidden database and Kubernetes actions with the judge credentials; assert refusal (INF-10) | Yes |
+| AC-26 | Manual (release checklist) | Check the F07-07 results and the HRD-01 record before public deployment (TST-04) | No |
 
 ---
 
@@ -379,6 +442,7 @@ Under gVisor, figures measured inside the sandbox are not evidence that a limit 
 | 7 | **Per-problem limits and test version:** are time and memory limits per problem, and is the test version recorded with the result? (C04-OQ-05, C04-OQ-07) | Mentor, Pair C | Open |
 | 8 | **Compilation:** what is the compile time budget, what is the verdict when it or the memory limit is exceeded during compilation, and can a pre-warmed build cache in the image shorten it? (SPK-01: about 49 s without a cache, on runc) | F07-02a | Open |
 | 9 | **Process limit:** which value and mechanism enforce it under gVisor? | F07-02a | Open |
+| 10 | **Database grants:** which task creates the judge's database user with the rights of FR-29? | Mentor | Open |
 
 **Residual risks:**
 
@@ -389,16 +453,13 @@ Under gVisor, figures measured inside the sandbox are not evidence that a limit 
 - Side channels remain: each submission leaks the verdict and the counts, and the count reveals the number of hidden tests (CON-04 6.4 B).
 - Learner code shares the process and stdout with the tests, so a determined solution may forge test output. FR-11 stops the simple cases only.
 - Under gVisor, non-root enforcement, TTL cleanup, cancellation and compilation of learner code were not tested, and the process limit is not verified (SPK-06).
+- The output wrapper and the learner code run as the same user, so a test can write to the container's stdout directly and bypass the wrapper (SPK-01 §5). FR-28 limits what the judge reads; neither mitigation was tested.
+- Kubelet does not evict a Pod that exceeds the `/tmp` limit immediately, and telling this eviction apart from other evictions was not tested.
 - The RuntimeClass is chosen per Pod. A Pod without it has a normal network; cluster-level enforcement (INF-10) is not tested (SPK-05).
+- A broken problem package (for example, tests that never report) shows up as `RUNTIME_ERROR` for the learner. Checking a reference solution before publishing would catch it, but that is only proposed (C04-OQ-06).
 - Equal CPU requests and limits reserve a core, but run time can still vary with gVisor overhead and the node hardware, so solutions close to the time limit may get different verdicts.
 
 **Idempotency boundary:** The judge's idempotency (key `submission_id`) covers only repeated delivery of the same submission. Two submissions with identical code and different IDs are evaluated independently; the judge does not deduplicate by content. Duplicate requests at intake are decided by F06 OQ-01 (reject with `409` or queue).
-
-**Blockers:**
-
-- DEC-04 and DEC-12 are not approved; CON-02 changes if either changes (CON-02 header).
-- The DEC-08 approval (gVisor) is not yet recorded in the decision register (product backlog); record it before this spec is approved.
-- CON-04 is Draft: C04-OQ-09, 10, 13 and 14 block its approval, and Pair D has not recorded its agreement (CON-04 §10).
 
 ---
 
@@ -406,8 +467,8 @@ Under gVisor, figures measured inside the sandbox are not evidence that a limit 
 
 | Role     | Name or pair | Date | Outcome |
 |----------|--------------|------|---------|
-| Author   | Pair D       | TBD  | TBD     |
-| Reviewer | TBD          | TBD  | TBD     |
+| Author   | Pair D       | Pending | Pending |
+| Reviewer | Pair A       | Pending | Pending |
 
 **Approval checklist:**
 
