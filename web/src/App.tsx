@@ -1,4 +1,5 @@
 import { useRef, useState, type CSSProperties } from 'react'
+import { AuthControls } from './auth/AuthControls'
 import { EditorPanel } from './editor/EditorPanel'
 import { utf8ByteLength } from './editor/sourceRules'
 import {
@@ -75,23 +76,26 @@ function App() {
           <span className="brand-name">GoJudge</span>
           <span className="brand-tag">Editor preview</span>
         </div>
-        <label className="field">
-          <span>Problem</span>
-          <select
-            value={problemId}
-            onChange={(e) => {
-              setProblemId(e.target.value)
-              // the new problem reports its own content once its editor opens
-              setInfo({ bytes: 0, blank: true })
-            }}
-          >
-            {PROBLEM_IDS.map((id) => (
-              <option key={id} value={id}>
-                {id}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="topbar-actions">
+          <label className="field">
+            <span>Problem</span>
+            <select
+              value={problemId}
+              onChange={(e) => {
+                setProblemId(e.target.value)
+                // the new problem reports its own content once its editor opens
+                setInfo({ bytes: 0, blank: true })
+              }}
+            >
+              {PROBLEM_IDS.map((id) => (
+                <option key={id} value={id}>
+                  {id}
+                </option>
+              ))}
+            </select>
+          </label>
+          <AuthControls />
+        </div>
       </header>
 
       <main ref={workspace} className="workspace" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
