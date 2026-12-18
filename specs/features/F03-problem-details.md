@@ -32,7 +32,9 @@
 
 **In scope:** F03-01 (details endpoint, Pair B) and F03-02 (problem page, Pair A): response fields, hidden-content exclusions, published/draft/missing behaviour, statement rendering, hand-over of the starter template to the editor, and the CON-03 / CON-05 extensions they need (§7).
 
-**Out of scope:** code and migrations; editor behaviour (F04); running samples (F05); submitting (F06); solved state (F02-04); problem administration and draft views (F09); changes to CON-04, CON-05, CON-03 or any decision (raised as open questions instead, CON-04 §7.1).
+**Out of scope:** code and migrations; editor behaviour (F04); running samples (F05); submitting (F06); solved state (F02-04); problem administration and draft views (F09); changes to CON-04 or any decision (raised as open questions instead, CON-04 §7.1).
+
+**Gate:** no migration or endpoint code until OQ-01, OQ-02 and the Pair B and Pair C agreements (§12) are resolved.
 
 ---
 
@@ -273,10 +275,10 @@ Covered by the requirements: invalid ID (FR-03), draft or missing (FR-02), unpub
 |---|----------|-------|--------|------------------|--------|
 | OQ-01 | Statement format and rendering (C04-OQ-03) | Pair C, Pair D | Spec approval | Markdown without raw HTML or images; contract and constraints inside (the CON-04 default) | Open |
 | OQ-02 | Are examples the sample tests (C04-OQ-04)? | Pair C, F05 owner | Spec approval | No: examples are in the statement, as in TST-01; sample tests are Go code (DEC-09 6.2 B). This differs from the CON-04 default ("one set"). | Open |
-| OQ-03 | Are problem details public (acceptance scenarios MQ-01)? | Mentor | Spec approval | Yes, like the catalogue | Open |
+| OQ-03 | Are problem details public (acceptance scenarios MQ-01)? | Pair D (MQ-01) | — | Yes, like the catalogue (SPEC-F02 FR-07, FR-16) | Decided |
 | OQ-04 | Who writes the §7.2 migration (S4-07)? | Pair C, Pair B | F03-01 | Pair B, within F03-01 | Open |
 
-**Blockers:** spec approval needs OQ-01 to OQ-03. F03-01 also needs OQ-04 and the merged `problems` table (PR #73, #100, #74).
+**Blockers:** spec approval needs OQ-01 and OQ-02. F03-01 also needs OQ-04 and the merged `problems` table (PR #73, #100, #74).
 
 ---
 
