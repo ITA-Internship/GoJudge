@@ -94,14 +94,14 @@ A row exists only for `COMPLETED` and `FAILED` submissions. Whether it is requir
 | C05-OQ-02 | Auth0 is approved under DEC-03 / ADR-004. Confirm the selected Auth0 subject format/length (`<= 255`) and profile claim mapping; this question does not reopen IdP selection (`SPEC-F01` OQ-5). | `users.auth_subject`, `users.email`, `users.display_name` | `SPEC-F01` / Yevhen | Yes — **proposed resolution in 5.4 (D-4)**; claim names stay with `SPEC-F01` OQ-5 |
 | C05-OQ-03 | Final agreement on the `users` and `roles` table model (`SPEC-F01` OQ-9), including inline `users.role` vs. `roles` lookup FK and whether `users.email` remains non-unique (`SPEC-F01` §7.2) or needs a partial unique index (`WHERE email IS NOT NULL`). | `users`, `roles` | `SPEC-F01` / Yevhen | Yes — **proposed resolution in 5.4 (D-1, D-3)**, closes when 5.9 is agreed |
 | C05-OQ-04 | UUID generation strategy: DB-side (`gen_random_uuid()`, v4) vs. Go-side (`UUIDv7`) | All entities (`id`) | `INF-05` / Yevhen | No — **proposed resolution in 5.4 (D-2)**; needed by the first `INF-05` migration |
-| C05-OQ-20 | Duplicate submission while a previous one is `QUEUED`/`RUNNING` (`F-5`). **Proposed default:** one active submission per user across all problems, enforced by the partial unique index `submissions_one_active_per_user`; the API returns `409 Conflict` / `submission_in_progress` (`CON-01` default). `SPEC-F06` (FR-10, OQ-01) currently describes the case per user **and problem**: the scope must be aligned with Pair A, then confirmed by the mentor. | `submissions` | `CON-01`, `SPEC-F06` / Yulia | Yes |
-| C05-OQ-21 | Exact type and FK constraint for `problem_id` referencing `problems.id` | `submissions.problem_id` | `CON-04` / Yulia | Yes — **proposed resolution in 5.8 (D-5)**: `problems.id UUID`; the FK itself is added with `submissions` (not in Sprint 3) |
-| C05-OQ-22 | `ON DELETE` policy for `submissions.user_id` (and so for `results`): `RESTRICT` (keep history, block user deletion) or `CASCADE`. Depends on whether users can be deleted (`SPEC-F01`). | `submissions.user_id`, `results.submission_id` | `SPEC-F01` / Yulia | Yes |
-| C05-OQ-23 | Maximum size of `source_code`, and whether the DB also enforces it with `CHECK (octet_length(source_code) <= N)` or only the API does (`SPEC-F06` FR-04, OQ-04: `413 Content Too Large`). | `submissions.source_code` | `SPEC-F06` / Yulia | No |
-| C05-OQ-24 | Maximum number of attempts. **Proposed resolution:** 3 attempts in total, counted in `submissions.attempt`; above 3 the submission becomes `FAILED` / `INTERNAL_ERROR` (`CON-02` §4, §6 in PR #38, aligned with `CON-01`). Closes when `CON-02` is merged. | `submissions.attempt` | `CON-01`, `CON-02` / Yulia | No |
+| C05-OQ-20 | ~~Duplicate submission while a previous one is `QUEUED`/`RUNNING` (`F-5`)~~. **Resolved in 6.1/6.2**: one active (QUEUED or RUNNING) submission per (user_id, problem_id), enforced by the partial unique index submissions_one_active_per_user_problem; the API returns 409 Conflict / submission_in_progress. | `submissions` | `CON-01`, `SPEC-F06` / Yulia | — |
+| C05-OQ-21 | ~~Exact type and FK constraint for `problem_id` referencing `problems.id`~~. **Resolved in 6.1/6.2**: `UUID NOT NULL REFERENCES problems (id) ON DELETE RESTRICT` (published status check on creation is API-only). | `submissions.problem_id` | `CON-04` / Yulia | — |
+| C05-OQ-22 | ~~`ON DELETE` policy for `submissions.user_id` (and so for `results`)~~. **Resolved in 6.1/6.2**: `ON DELETE RESTRICT for both user_id and problem_id` (keeps history; unpublishing uses problems.status = 'draft', never DELETE). | `submissions.user_id`, `results.submission_id` | `SPEC-F01` / Yulia | — |
+| C05-OQ-23 | ~~Maximum size of `source_code`, and whether the DB also enforces it~~. **Resolved in 6.1/6.2**: `65536` bytes (64 KiB) enforced in the API (`413 Content Too Large`) and in the DB via `CHECK (octet_length(source_code) BETWEEN 1 AND 65536)`; non-blank check is API-only.| `submissions.source_code` | `SPEC-F06` / Yulia | — |
+| C05-OQ-24 | ~~Maximum number of attempts~~. **Resolved in 6.1/6.3**: 3 total attempts; DB enforces `CHECK (attempt >= 0)`, and the orchestrator transitions to` FAILED / INTERNAL_ERROR` once `attempt > 3`. | `submissions.attempt` | `CON-01`, `CON-02` / Yulia | — |
 | C05-OQ-25 | ~~Should a terminal write be accepted only from the current attempt?~~ **Resolved (20.11, mentor review on #40):** yes. All writes of a run are fenced by `attempt` (section 3.3, *Attempt fencing*). | `submissions.attempt`, `results.attempt` | `CON-01` / Yulia | — |
 | C05-OQ-26 | Which evaluation details `results` stores (per-test results, output, duration, memory), in what form (columns, JSONB or a child table), and whether a row is required for every `COMPLETED`/`FAILED` submission. Depends on test visibility rules. | `results` | `CON-04`, `SPEC-F08` / Yulia | No |
-| C05-OQ-27 | Crash recovery: `CON-01` defines retry only as `RUNNING → QUEUED` "triggered by the orchestrator". After an Orchestrator crash nobody makes this transition, and the redelivered message finds the submission still `RUNNING` (`CON-02` §4). Is taking a `RUNNING` submission again an allowed transition (with `attempt + 1`), and does it count toward the attempt bound (`C05-OQ-24`)? Needs a `CON-01` update. | `submissions.state`, `submissions.attempt` | `CON-01`, `CON-02` / Yulia | No |
+| C05-OQ-27 | ~~Crash recovery: re-claiming a RUNNING submission (CON-02 §4)~~. **Resolved in 6.3**: atomic claim allows `state IN ('QUEUED', 'RUNNING')` with `attempt = attempt + 1`, counted toward the attempt bound. | `submissions.state`, `submissions.attempt` | `CON-01`, `CON-02` / Yulia | — |
 
 ---
 
@@ -230,7 +230,6 @@ Administrator designation (`SPEC-F01` FR-15, AC-18) is possible with this schema
 
 ### 5.7 Not decided by this slice
 
-- `submissions` / `results` and `C05-OQ-20`…`C05-OQ-27` — unchanged, stay open.
 - `C05-OQ-22` (`ON DELETE`) — not needed until a table references `users`.
 - Test assets and every `problems` field outside 5.8.
 
@@ -335,8 +334,8 @@ A step counts as agreed when every pair marked "Pending" in its column has recor
 |---|---|---|---|---|
 | `id` | `UUID` | NO | `gen_random_uuid()` | `PRIMARY KEY`. Also serves as `idempotency_key` and Kubernetes Job name seed. |
 | `user_id` | `UUID` | NO | — | `NOT NULL REFERENCES users (id) ON DELETE RESTRICT`. Owner derived strictly from `F01` auth context. |
-| `problem_id` | `UUID` | NO | — | `NOT NULL REFERENCES problems (id) ON DELETE RESTRICT`. Must reference a `published` problem on creation. |
-| `source_code` | `TEXT` | NO | — | Submitted Go code; never sent through RabbitMQ and never logged. Must satisfy `octet_length(source_code) BETWEEN 1 AND 65536` (64 KiB), no NUL bytes, and non-blank. |
+| `problem_id` | `UUID` | NO | — | `NOT NULL REFERENCES problems (id) ON DELETE RESTRICT`. `published` status check on creation is enforced at the API layer |
+| `source_code` | `TEXT` | NO | — | Submitted Go code; never sent through RabbitMQ and never logged. Must satisfy `octet_length(source_code) BETWEEN 1 AND 65536` (64 KiB) and rejects NUL bytes; non-blank check is enforced at the API layer only |
 | `state` | `TEXT` | NO | `'QUEUED'` | Lifecycle state. Constrained via `submissions_state_verdict_chk`. |
 | `verdict` | `TEXT` | YES | `NULL` | Evaluation verdict. Nullable because `QUEUED`, `RUNNING`, and `CANCELLED` require `NULL`. Constrained via `submissions_state_verdict_chk`. |
 | `attempt` | `INTEGER` | NO | `0` | Evaluation claim counter. `CHECK (attempt >= 0)` (upper bound `3` enforced by orchestrator). Fencing token for worker writes. |
@@ -401,7 +400,10 @@ CREATE UNIQUE INDEX submissions_one_active_per_user_problem
    ```sql
    UPDATE submissions
    SET state = $2, verdict = $3, updated_at = now()
-   WHERE id = $1 AND state = 'RUNNING' AND attempt = $4;
+   WHERE id = $1 
+   AND state = 'RUNNING' 
+   AND attempt = $4 
+   AND $2 IN ('COMPLETED', 'FAILED');;
    ```
    - Stale workers from an earlier attempt affect `0` rows and are ignored.
    - Once a terminal state is written, `state = 'RUNNING'` is false for all subsequent writes.
