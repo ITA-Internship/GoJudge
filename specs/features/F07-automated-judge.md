@@ -69,7 +69,7 @@
 | FR-09 | After the Job finishes, the judge shall classify the result by the table in §8. A test failure is written as `COMPLETED` with its verdict and is never retried. |
 | FR-10 | The judge shall report `TIME_LIMIT_EXCEEDED` only when test execution exceeds its time limit. Pod startup and compilation do not count against it. A Job deadline reached before the container started is an infrastructure failure. |
 | FR-11 | The judge shall report `ACCEPTED` only if every expected test of the problem reported a pass. If the code compiled, no time, memory or output limit was exceeded, and expected tests are missing from the result (for example, the code called `os.Exit`), the verdict is `RUNTIME_ERROR`, not an infrastructure failure. |
-| FR-12 | On an infrastructure failure the handler shall return an error, so the `Retry` middleware (CON-02 §6: 1 s, 2 s) calls it again. Each call takes the submission (`attempt + 1`), deletes the previous Job of this submission, and creates a new one. The Job name stays derived from `submission_id`. |
+| FR-12 | On an infrastructure failure the handler shall return an error, so the `Retry` middleware (CON-02 §6: 1 s, 2 s) calls it again. Each call takes the submission (`attempt + 1`). If the previous Job ended in an infrastructure failure, the judge deletes it, waits until the Job and its Pods are gone, and only then creates a new one. The Job name stays derived from `submission_id`. If a Job of this submission still exists and did not end in an infrastructure failure (it is running or has finished, for example after a redelivery), the judge creates no new Job: it waits for that Job if needed and collects its result (CON-02 §4). |
 | FR-13 | After the third failed attempt the judge shall write `FAILED` with `INTERNAL_ERROR` and acknowledge the message. If a take returns `attempt` above 3 (redelivery after a crash), the judge shall write the same result without starting a Job. |
 | FR-14 | The judge shall read hidden tests only to pass them into the Job. Hidden content (CON-04 §2) shall not appear in any learner-facing data. |
 | FR-15 | Learner-facing result data shall contain only the verdict and the permitted counts (passed and total hidden tests, CON-04 V-11). Counts are set only when the hidden tests ran to the end (`ACCEPTED`, `WRONG_ANSWER`); in every other case they are null. Proposal, pending C04-OQ-13 and C04-OQ-14. |
@@ -111,7 +111,7 @@
 
 - **Given** a submission in `RUNNING` and an unacknowledged message (the consumer lost its broker connection before ack)
 - **When** the broker redelivers the message to a live judge
-- **Then** the judge takes the submission again (`attempt` increases), and only one final result is written.
+- **Then** the judge takes the submission again (`attempt` increases), creates no second Job while the first one still exists, and only one final result is written.
 
 ### AC-04 – Learner failure is final
 
@@ -354,7 +354,7 @@ How `WRONG_ANSWER` and `RUNTIME_ERROR` are told apart (both can exit 1), and how
 | Scenario | Expected behaviour |
 |----------|--------------------|
 | Message for an already terminal submission | Skipped and acknowledged (AC-02) |
-| Message redelivered while an old Job still runs | Submission is taken again (`attempt + 1`), the old Job is deleted, a new Job is created; only the first terminal write counts |
+| Message redelivered while an old Job still runs | Submission is taken again (`attempt + 1`). The running Job is not deleted and no second Job is created: the judge waits for it and writes its result with the new `attempt` (FR-12, CON-02 §4) |
 | Late result from an earlier attempt | Ignored: the final write needs state `RUNNING` and the `attempt` of its own take. A newer take increments `attempt`, so the stale write affects 0 rows; a terminal state is never overwritten |
 | Learner code fails (any test verdict) | Final, no retry (AC-04) |
 | Infrastructure failure, attempts left | Handler returns an error, `Retry` calls it again after 1 s, then 2 s (AC-05) |
@@ -395,7 +395,7 @@ Under gVisor, figures measured inside the sandbox are not evidence that a limit 
 |-------|-------------------|------------------|------------|
 | AC-01 | Integration | Publish a message for a `QUEUED` submission with a mock executor; assert `RUNNING` then `COMPLETED`, `attempt = 1`, ack after write | Yes |
 | AC-02 | Integration | Deliver a message for a `COMPLETED` submission; assert no state change, no Job, message acknowledged | Yes |
-| AC-03 | Integration | Kill the consumer before ack; assert redelivery, `attempt = 2`, one final result | Yes |
+| AC-03 | Integration | Kill the consumer before ack while the Job runs; assert redelivery, `attempt = 2`, still one Job, one final result | Yes |
 | AC-04 | Integration | Mock executor returns each test failure; assert `COMPLETED`, matching verdict, `attempt = 1`, one Job | Yes |
 | AC-05 | Integration | Executor fails once with an infrastructure error; assert old Job deleted, new Job, `attempt = 2`, `COMPLETED` | Yes |
 | AC-06 | Integration | Executor always fails with an infrastructure error; assert `FAILED` / `INTERNAL_ERROR`, exactly 3 attempts, ack | Yes |
