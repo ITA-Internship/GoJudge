@@ -1,0 +1,11 @@
+{
+  "id": "d916c178-d2d9-4f44-96c3-44b5d33a9cfb",
+  "title": "Binary Search",
+  "difficulty": 800,
+  "package": "binarysearch",
+  "symbol": "func BinarySearch(nums []int, target int) int",
+  "limits": {
+    "timeMs": 2000,
+    "memoryMb": 256
+  }
+}
