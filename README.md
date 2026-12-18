@@ -136,7 +136,7 @@ npm run build # type-check and build into web/dist/
 npm run dev # optional: start the server (proxies /api/ to http://localhost:8080)
 ```
 
-For local sign-in with Auth0, configure the SPA application with `http://localhost:5173` in **Allowed Callback URLs**, **Allowed Logout URLs**, and **Allowed Web Origins**, and set `VITE_AUTH0_AUDIENCE` to the GoJudge API identifier.
+For local sign-in with Auth0, see [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) for the SPA, API, and environment variable setup.
 
 ## Development Workflow
 
@@ -183,6 +183,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | [.github/pull_request_template.md](.github/pull_request_template.md) | Pull request template |
 | [docs/architecture/logging.md](docs/architecture/logging.md) | Structured logging, request IDs and middleware order |
 | [docs/architecture/http-server.md](docs/architecture/http-server.md) | HTTP server configuration, health endpoints and shutdown |
+| [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) | Local Auth0 development setup for the web SPA and Go API |
 
 ## Project Status
 
