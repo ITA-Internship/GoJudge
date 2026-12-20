@@ -59,9 +59,7 @@ func mustBeKnownRoles(roles []user.Role) {
 		panic("middleware: RequireRole needs at least one role")
 	}
 	for _, role := range roles {
-		switch role {
-		case user.RoleLearner, user.RoleAdministrator:
-		default:
+		if !role.Valid() {
 			panic(fmt.Sprintf("middleware: RequireRole: unknown role %q", role))
 		}
 	}
