@@ -222,7 +222,7 @@ New columns of `problems` (CON-05 §5.8), for the CON-05 extension agreed by Pai
 | # | Field | Proposed rule |
 |---|-------|---------------|
 | DM-01 | `statement` | Markdown, UTF-8, no NUL, at most 64 KiB |
-| DM-02 | `package` | Matches `^[a-z][a-z0-9]{0,31}$`, not `main` |
+| DM-02 | `package` | Matches `^[a-z][a-z0-9]{0,31}$`, not `main` and not a Go keyword |
 | DM-03 | `symbol` | One line, no NUL, at most 300 characters |
 | DM-04 | `starter_template` | Nullable; CON-04 T-05 to T-09 enforced by the writer (F09) |
 | DM-05 | Publish rule | A problem can be published only with DM-01 to DM-03 set (extends CON-04 P-08). Drafts may leave them empty. |
@@ -273,12 +273,12 @@ Covered by the requirements: invalid ID (FR-03), draft or missing (FR-02), unpub
 
 | # | Question | Owner | Blocks | Proposed default | Status |
 |---|----------|-------|--------|------------------|--------|
-| OQ-01 | Statement format and rendering (C04-OQ-03) | Pair C, Pair D | Spec approval | Markdown without raw HTML or images; contract and constraints inside (the CON-04 default) | Open |
-| OQ-02 | Are examples the sample tests (C04-OQ-04)? | Pair C, F05 owner | Spec approval | No: examples are in the statement, as in TST-01; sample tests are Go code (DEC-09 6.2 B). This differs from the CON-04 default ("one set"). | Open |
+| OQ-01 | Statement format and rendering (C04-OQ-03) | Pair C, Pair D | Spec approval | Markdown without raw HTML or images; contract and constraints inside (the CON-04 default) | Decided |
+| OQ-02 | Are examples the sample tests (C04-OQ-04)? | Pair C, F05 owner | Spec approval | No: examples are in the statement, as in TST-01; sample tests are Go code (DEC-09 6.2 B). This differs from the CON-04 default ("one set"). | Decided |
 | OQ-03 | Are problem details public (acceptance scenarios MQ-01)? | Pair D (MQ-01) | — | Yes, like the catalogue (SPEC-F02 FR-07, FR-16) | Decided |
-| OQ-04 | Who writes the §7.2 migration (S4-07)? | Pair C, Pair B | F03-01 | Pair B, within F03-01 | Open |
+| OQ-04 | Who writes the §7.2 migration (S4-07)? | Pair C, Pair B | F03-01 | Pair B, within F03-01, after §7.2 is added to CON-05 | Decided |
 
-**Blockers:** spec approval needs OQ-01 and OQ-02. F03-01 also needs OQ-04 and the merged `problems` table (PR #73, #100, #74).
+**Blockers:** F03-01 needs §7.2 in CON-05 and the merged `problems` table (PR #73, #100, #74).
 
 ---
 
@@ -291,8 +291,8 @@ Covered by the requirements: invalid ID (FR-03), draft or missing (FR-02), unpub
 
 | Pair | Agrees to | Recorded on | Date |
 |------|-----------|-------------|------|
-| Pair B | §7.1 (F03-01, CON-03) | — | — |
-| Pair C | §7.2 (CON-05) | — | — |
+| Pair B | §7.1 (F03-01, CON-03) | PR #101 comment | 2026-12-18 |
+| Pair C | §7.2 (CON-05) | PR #101 approval | 2026-12-18 |
 
 Approval is not claimed. The status is **In Review**.
 
