@@ -33,7 +33,7 @@ func Authenticate(authenticator auth.Authenticator, logger *slog.Logger) func(ht
 			rawToken, reason, ok := extractBearerToken(r.Header.Get("Authorization"))
 			if !ok {
 				logAuthFailure(r.Context(), logger, reason)
-				httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.")
+				httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired)
 				return
 			}
 
@@ -72,17 +72,17 @@ func classifyAuthError(err error) (status int, code, message, reason string) {
 	case errors.Is(err, auth.ErrProvisioningUnavailable):
 		return http.StatusServiceUnavailable, httperr.CodeServiceUnavailable, "Authentication service unavailable.", ReasonProvisioningUnavailable
 	case errors.Is(err, auth.ErrTokenExpired):
-		return http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.", ReasonTokenExpired
+		return http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired, ReasonTokenExpired
 	case errors.Is(err, auth.ErrInvalidSignature):
-		return http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.", ReasonInvalidSignature
+		return http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired, ReasonInvalidSignature
 	case errors.Is(err, auth.ErrInvalidIssuer):
-		return http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.", ReasonInvalidIssuer
+		return http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired, ReasonInvalidIssuer
 	case errors.Is(err, auth.ErrInvalidAudience):
-		return http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.", ReasonInvalidAudience
+		return http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired, ReasonInvalidAudience
 	case errors.Is(err, auth.ErrMissingSubject):
-		return http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.", ReasonMissingSubject
+		return http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired, ReasonMissingSubject
 	default:
-		return http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.", ReasonInvalidToken
+		return http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired, ReasonInvalidToken
 	}
 }
 

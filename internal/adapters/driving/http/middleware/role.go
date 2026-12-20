@@ -27,8 +27,9 @@ const (
 //   - no user in the context: 401 unauthorized;
 //   - a role that is not allowed: 403 forbidden.
 //
-// Every denial is logged with a reason code and, when known, the user ID. A nil
-// logger disables logging.
+// Every denial is logged with a reason code and, when known, the user ID: a
+// missing user at ERROR (Authenticate is not in front), a role that is not
+// allowed at WARN. A nil logger disables logging.
 //
 // RequireRole panics when roles is empty or contains an unknown role, so that a
 // wiring mistake stops the application at start-up.
@@ -40,13 +41,15 @@ func RequireRole(logger *slog.Logger, roles ...user.Role) func(http.Handler) htt
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			u, ok := auth.UserFromContext(r.Context())
 			if !ok {
-				logDenied(r.Context(), logger, ReasonNoAuthenticatedUser)
-				httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.")
+				// Authenticate rejects such requests itself, so reaching this point
+				// means Authenticate is missing in front of RequireRole.
+				logDenied(r.Context(), logger, slog.LevelError, ReasonNoAuthenticatedUser)
+				httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired)
 				return
 			}
 			if !slices.Contains(allowed, u.Role) {
-				logDenied(r.Context(), logger, ReasonRoleNotAllowed, slog.String("user_id", u.ID))
-				httperr.Write(w, http.StatusForbidden, httperr.CodeForbidden, "You do not have permission to perform this action.")
+				logDenied(r.Context(), logger, slog.LevelWarn, ReasonRoleNotAllowed, userIDAttrs(u.ID)...)
+				httperr.Write(w, http.StatusForbidden, httperr.CodeForbidden, httperr.MessageForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -65,7 +68,14 @@ func mustBeKnownRoles(roles []user.Role) {
 	}
 }
 
-func logDenied(ctx context.Context, logger *slog.Logger, reason string, attrs ...slog.Attr) {
+func userIDAttrs(id string) []slog.Attr {
+	if id == "" {
+		return nil
+	}
+	return []slog.Attr{slog.String("user_id", id)}
+}
+
+func logDenied(ctx context.Context, logger *slog.Logger, level slog.Level, reason string, attrs ...slog.Attr) {
 	if logger == nil {
 		return
 	}
@@ -73,5 +83,5 @@ func logDenied(ctx context.Context, logger *slog.Logger, reason string, attrs ..
 		slog.String("reason_code", reason),
 		slog.String("request_id", observability.RequestIDFromContext(ctx)),
 	}, attrs...)
-	logger.LogAttrs(ctx, slog.LevelWarn, "authorization denied", attrs...)
+	logger.LogAttrs(ctx, level, "authorization denied", attrs...)
 }

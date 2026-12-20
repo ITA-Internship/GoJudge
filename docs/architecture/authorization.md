@@ -25,13 +25,13 @@ r.With(middleware.Authenticate(authService, logger),
 
 The role is never taken from the request (query, headers, body).
 
-Every denial is logged as `authorization denied` (level `WARN`) with
-`request_id` and `reason_code`:
+Every denial is logged as `authorization denied` with `request_id` and
+`reason_code`:
 
-| `reason_code` | `user_id` logged |
-|---|---|
-| `no_authenticated_user` | no |
-| `role_not_allowed` | yes |
+| `reason_code` | Level | `user_id` logged |
+|---|---|---|
+| `no_authenticated_user` | `ERROR`: `Authenticate` is missing in front | no |
+| `role_not_allowed` | `WARN` | yes, when the user has an ID |
 
 Tokens and `Authorization` header values are never logged.
 

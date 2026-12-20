@@ -28,24 +28,29 @@ func TestRequireRole(t *testing.T) {
 		wantStatus int
 		wantCode   string // "" when the request is allowed
 		wantReason string
+		wantLevel  string
 	}{
 		{name: "administrator allowed", allowed: adminOnly, caller: admin, target: "/test", wantStatus: http.StatusOK},
 		{name: "learner allowed by two roles", allowed: bothRoles, caller: learner, target: "/test", wantStatus: http.StatusOK},
 		{
 			name: "learner denied", allowed: adminOnly, caller: learner, target: "/test",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed,
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "role in query is ignored", allowed: adminOnly, caller: learner, target: "/test?role=administrator",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed,
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "user with unknown role denied", allowed: bothRoles, caller: &user.User{ID: "x-1", Role: "admin"}, target: "/test",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed,
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
+		},
+		{
+			name: "user without ID denied", allowed: adminOnly, caller: &user.User{Role: user.RoleLearner}, target: "/test",
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "no user", allowed: adminOnly, target: "/test",
-			wantStatus: http.StatusUnauthorized, wantCode: httperr.CodeUnauthorized, wantReason: ReasonNoAuthenticatedUser,
+			wantStatus: http.StatusUnauthorized, wantCode: httperr.CodeUnauthorized, wantReason: ReasonNoAuthenticatedUser, wantLevel: "ERROR",
 		},
 	}
 
@@ -101,6 +106,9 @@ func TestRequireRole(t *testing.T) {
 			if got := entry["msg"]; got != "authorization denied" {
 				t.Errorf("msg = %v, want %q", got, "authorization denied")
 			}
+			if got := entry["level"]; got != tt.wantLevel {
+				t.Errorf("level = %v, want %q", got, tt.wantLevel)
+			}
 			if got := entry["reason_code"]; got != tt.wantReason {
 				t.Errorf("reason_code = %v, want %q", got, tt.wantReason)
 			}
@@ -109,9 +117,9 @@ func TestRequireRole(t *testing.T) {
 			}
 			userID, hasUserID := entry["user_id"]
 			switch {
-			case tt.caller == nil && hasUserID:
+			case (tt.caller == nil || tt.caller.ID == "") && hasUserID:
 				t.Errorf("user_id = %v, want no user_id field", userID)
-			case tt.caller != nil && userID != tt.caller.ID:
+			case tt.caller != nil && tt.caller.ID != "" && userID != tt.caller.ID:
 				t.Errorf("user_id = %v, want %q", userID, tt.caller.ID)
 			}
 		})
@@ -136,6 +144,11 @@ func TestRequireRole_AfterAuthenticate(t *testing.T) {
 		t.Fatalf("status = %d, want 403", rec.Code)
 	}
 	assertNoSecretsInLogs(t, logBuf.String(), "secret-token")
+
+	entry := decodeSingleLogLine(t, logBuf.String())
+	if entry["reason_code"] != ReasonRoleNotAllowed || entry["user_id"] != "learner-1" {
+		t.Errorf("log entry = %v, want reason_code %q and user_id %q", entry, ReasonRoleNotAllowed, "learner-1")
+	}
 }
 
 func TestRequireRole_NilLoggerDoesNotPanic(t *testing.T) {
