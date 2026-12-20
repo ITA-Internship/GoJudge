@@ -8,12 +8,12 @@ answers "may this caller use this endpoint?" and only reads that user.
 
 ## Role middleware (F01-02a)
 
-`middleware.RequireRole(roles...)` lets a request through only when the
+`middleware.RequireRole(logger, roles...)` lets a request through only when the
 authenticated user holds one of `roles`. It must run after `Authenticate`:
 
 ```go
 r.With(middleware.Authenticate(authService, logger),
-	middleware.RequireRole(user.RoleAdministrator)).
+	middleware.RequireRole(logger, user.RoleAdministrator)).
 	Post("/api/v1/admin/...", handler)
 ```
 
@@ -24,6 +24,18 @@ r.With(middleware.Authenticate(authService, logger),
 | User with an allowed role | handler response | — |
 
 The role is never taken from the request (query, headers, body).
+
+Every denial is logged as `authorization denied` (level `WARN`) with
+`request_id` and `reason_code`:
+
+| `reason_code` | `user_id` logged |
+|---|---|
+| `no_authenticated_user` | no |
+| `role_not_allowed` | yes |
+
+Tokens and `Authorization` header values are never logged.
+
+`RequireRole` panics at start-up when it is given no role or an unknown role.
 
 ## Endpoint policy (F01-02b)
 
