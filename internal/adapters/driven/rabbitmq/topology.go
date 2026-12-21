@@ -1,0 +1,75 @@
+package rabbitmq
+
+import (
+	"fmt"
+
+	amqp "github.com/rabbitmq/amqp091-go"
+)
+
+const (
+	DispatchQueueName   = "submission.dispatch"
+	DeadLetterQueueName = "submission.dead"
+	DeadLetterExchange  = "submission.dlx"
+)
+
+func DeclareTopology(amqpURL string) error {
+	conn, err := amqp.Dial(amqpURL)
+	if err != nil {
+		return fmt.Errorf("rabbitmq dial: %w", err)
+	}
+	defer conn.Close()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		return fmt.Errorf("rabbitmq open channel: %w", err)
+	}
+	defer ch.Close()
+
+	if err := ch.ExchangeDeclare(
+		DeadLetterExchange,
+		amqp.ExchangeFanout,
+		true,  // durable
+		false, // auto-deleted
+		false, // internal
+		false, // no-wait
+		nil,
+	); err != nil {
+		return fmt.Errorf("declare exchange %s: %w", DeadLetterExchange, err)
+	}
+
+	if _, err := ch.QueueDeclare(
+		DeadLetterQueueName,
+		true,  // durable
+		false, // delete when unused
+		false, // exclusive
+		false, // no-wait
+		nil,
+	); err != nil {
+		return fmt.Errorf("declare queue %s: %w", DeadLetterQueueName, err)
+	}
+
+	if err := ch.QueueBind(
+		DeadLetterQueueName,
+		"", // fanout ignores routing key
+		DeadLetterExchange,
+		false,
+		nil,
+	); err != nil {
+		return fmt.Errorf("bind queue %s to %s: %w", DeadLetterQueueName, DeadLetterExchange, err)
+	}
+
+	if _, err := ch.QueueDeclare(
+		DispatchQueueName,
+		true,  // durable
+		false, // delete when unused
+		false, // exclusive
+		false, // no-wait
+		amqp.Table{
+			"x-dead-letter-exchange": DeadLetterExchange,
+		},
+	); err != nil {
+		return fmt.Errorf("declare queue %s: %w", DispatchQueueName, err)
+	}
+
+	return nil
+}
