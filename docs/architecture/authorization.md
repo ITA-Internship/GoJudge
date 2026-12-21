@@ -39,5 +39,30 @@ Tokens and `Authorization` header values are never logged.
 
 ## Endpoint policy (F01-02b)
 
-Every API route has an explicit access policy: `public`, `authenticated` or
-`administrator`. A route without a valid policy is refused.
+Deny by default: every route needs a valid token unless it is in the public
+allow-list `routes.PublicRoutes`.
+
+| Group | Middleware | No / invalid token | Learner | Administrator |
+|---|---|---|---|---|
+| public (allow-list) | none | allowed | allowed | allowed |
+| authenticated | `Authenticate` | 401 | allowed | allowed |
+| administrator | `Authenticate` + `RequireRole(administrator)` | 401 | 403 | allowed |
+
+| Method | Path | Group |
+|---|---|---|
+| `GET` | `/livez` | public |
+| `GET` | `/readyz` | public |
+| `GET` | `/api/v1/me` | authenticated |
+
+There are no administrator endpoints yet.
+
+### Adding an endpoint
+
+- Protected endpoint: add it inside the matching group in
+  `routes.Register`.
+- Public endpoint: add it to `routes.PublicRoutes` as well, and keep
+  `security: []` for it in `api/openapi.yaml`.
+
+`TestDefaultDenial` sends an anonymous request to every registered route that
+is not in the allow-list and fails unless the answer is 401, so a route
+registered outside the groups is caught by the tests.
