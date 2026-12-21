@@ -452,6 +452,125 @@ button:focus-visible {
   background: var(--ok-soft);
 }
 
+/* Catalogue page (SPEC-F02 FR-16 to FR-19) */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+a.brand {
+  color: inherit;
+  text-decoration: none;
+}
+
+.catalogue {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 32px 16px;
+}
+
+.catalogue a {
+  color: var(--accent);
+}
+
+.catalogue a:hover {
+  color: var(--accent-hover);
+}
+
+.catalogue-title {
+  margin: 0 0 20px;
+  font-size: 1.6rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.catalogue-search {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.catalogue-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+}
+
+/* The form has its own Clear button, which also reloads the list. */
+.catalogue-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.catalogue-search input:focus-visible,
+.catalogue a:focus-visible,
+a.brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.catalogue-table {
+  display: table;
+  width: 100%;
+  border-spacing: 0;
+}
+
+.catalogue-table th,
+.catalogue-table td {
+  padding: 11px 16px;
+  text-align: left;
+}
+
+.catalogue-table th {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--surface-2);
+}
+
+.catalogue-table td {
+  border-top: 1px solid var(--border);
+}
+
+.catalogue-table td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.catalogue-table th:not(:first-child),
+.catalogue-table td:not(:first-child) {
+  width: 120px;
+}
+
+.catalogue-table .pill {
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.catalogue-count {
+  margin: 12px 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.catalogue-more {
+  display: block;
+  margin: 0 auto;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -485,6 +604,16 @@ button:focus-visible {
 
   .brand-tag {
     display: none;
+  }
+
+  .catalogue-table th,
+  .catalogue-table td {
+    padding: 10px;
+  }
+
+  .catalogue-table th:not(:first-child),
+  .catalogue-table td:not(:first-child) {
+    width: 84px;
   }
 
   .field > span {
