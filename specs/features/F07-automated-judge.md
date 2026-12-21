@@ -8,11 +8,11 @@
 |------------------|------------------------------------------------------------------|
 | Feature ID       | F07                                                              |
 | Title            | Automated judge                                                  |
-| Status           | In Review                                                        |
+| Status           | Approved                                                         |
 | Responsible pair | Pair D                                                           |
 | Reviewer pair    | Pair A                                                           |
 | GitHub Issue     | [issue #92](https://github.com/ITA-Internship/GoJudge/issues/92) |
-| Last updated     | 2026-12-17                                                       |
+| Last updated     | 2026-12-21                                                       |
 
 ---
 
@@ -467,8 +467,8 @@ Under gVisor, figures measured inside the sandbox are not evidence that a limit 
 
 | Role     | Name or pair | Date | Outcome |
 |----------|--------------|------|---------|
-| Author   | Pair D       | Pending | Pending |
-| Reviewer | Pair A       | Pending | Pending |
+| Author   | Pair D       | 2026-12-18 | Submitted |
+| Reviewer | Pair A       | 2026-12-18 | Approved |
 
 **Approval checklist:**
 
