@@ -1,28 +1,47 @@
 package jobspec
 
 import (
-	"fmt"
+	"math"
+	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func Build(c Config, s Submission) (*batchv1.Job, error) {
-	if err := c.Validate(); err != nil {
-		return nil, fmt.Errorf("config: %w", err)
+const jobNamePrefix = "submission-"
+
+// BuildJob returns the Job that evaluates one submission
+func BuildJob(c Config, s Submission) (*batchv1.Job, error) {
+	err := c.Validate()
+	if err != nil {
+		return nil, err
 	}
-	if err := s.validate(c); err != nil {
-		return nil, fmt.Errorf("submission: %w", err)
+	err = s.validate(c)
+	if err != nil {
+		return nil, err
 	}
 
-	// TODO: name from s.ID (FR-12), backoffLimit 0 (FR-08), activeDeadlineSeconds, ttlSecondsAfterFinished (FR-26)
 	return &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Namespace: c.Namespace},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      jobName(s),
+			Namespace: c.Namespace,
+		},
 		Spec: batchv1.JobSpec{
+			BackoffLimit:            new(int32(0)), // retries are done by judge, not by Kubernetes
+			ActiveDeadlineSeconds:   new(int64(seconds(c.ActiveDeadline))),
+			TTLSecondsAfterFinished: new(int32(seconds(c.TTLAfterFinished))),
 			Template: corev1.PodTemplateSpec{
 				Spec: podSpec(c, s),
 			},
 		},
 	}, nil
+}
+
+func jobName(s Submission) string {
+	return jobNamePrefix + s.ID.String()
+}
+
+func seconds(d time.Duration) float64 {
+	return math.Ceil(d.Seconds())
 }
