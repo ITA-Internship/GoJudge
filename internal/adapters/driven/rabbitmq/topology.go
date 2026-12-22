@@ -7,9 +7,9 @@ import (
 )
 
 const (
-	DispatchQueueName   = "submission.dispatch"
-	DeadLetterQueueName = "submission.dead"
-	DeadLetterExchange  = "submission.dlx"
+	DispatchQueueName   = "submissions.dispatch"
+	DeadLetterQueueName = "submissions.dead"
+	DeadLetterExchange  = "submissions.dlx"
 )
 
 func DeclareTopology(amqpURL string) error {
