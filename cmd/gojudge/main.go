@@ -13,8 +13,7 @@ import (
 	"syscall"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
-	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/handlers"
-	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
+	"github.com/ITA-Internship/GoJudge/internal/app"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
@@ -42,26 +41,17 @@ func run(ctx context.Context, lookup httpserver.LookupFunc, out io.Writer) error
 		return err
 	}
 
-	// Shared resources are created here and passed to the features (wiring.go).
+	// Shared resources are created here; package app assembles the server from them.
 	pool, err := postgres.NewPool(ctx, cfg.Postgres)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
 
-	authenticator, err := newAuthenticator(cfg.Auth0, pool)
+	srv, err := app.NewServer(cfg.Server, cfg.Auth0, pool, logger)
 	if err != nil {
 		return err
 	}
-
-	srv, err := httpserver.New(cfg.Server, logger)
-	if err != nil {
-		return err
-	}
-	srv.AddReadinessCheck("postgres", pool.Ping)
-	srv.Router().
-		With(middleware.Authenticate(authenticator, logger)).
-		Get("/api/v1/me", handlers.MeHandler)
 
 	return serve(ctx, srv, cfg.Server.Addr, logger)
 }
