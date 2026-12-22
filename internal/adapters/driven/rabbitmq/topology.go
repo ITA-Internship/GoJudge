@@ -17,13 +17,13 @@ func DeclareTopology(amqpURL string) error {
 	if err != nil {
 		return fmt.Errorf("rabbitmq dial: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	ch, err := conn.Channel()
 	if err != nil {
 		return fmt.Errorf("rabbitmq open channel: %w", err)
 	}
-	defer ch.Close()
+	defer func() { _ = ch.Close() }()
 
 	if err := ch.ExchangeDeclare(
 		DeadLetterExchange,
