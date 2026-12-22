@@ -88,3 +88,21 @@ func TestPublisher_PublishValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestDeclareTopology_InvalidURL(t *testing.T) {
+	t.Parallel()
+
+	if err := DeclareTopology("invalid-amqp-url"); err == nil {
+		t.Fatal("expected error for invalid AMQP URL, got nil")
+	}
+}
+
+func TestNewPublisher_InvalidURL(t *testing.T) {
+	t.Parallel()
+
+	pub, err := NewPublisher("invalid-amqp-url", nil)
+	if err == nil {
+		_ = pub.Close()
+		t.Fatal("expected error for invalid AMQP URL, got nil")
+	}
+}
