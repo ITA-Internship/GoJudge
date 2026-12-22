@@ -1,6 +1,6 @@
 # HTTP server
 
-Package: `internal/httpserver`. Entry point: `cmd/gojudge`. It uses `net/http`, the `chi` v5 router ([ADR-004](adr/ADR-004.md)) and `internal/observability`.
+Package: `internal/httpserver`. Entry point: `cmd/gojudge`. It uses `net/http`, the `chi` v5 router ([ADR-005](adr/ADR-005.md)) and `internal/observability`.
 
 ## Starting and stopping
 
