@@ -5,8 +5,11 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 )
 
@@ -19,29 +22,78 @@ type meResponse struct {
 	Role        string  `json:"role"`
 }
 
-// getMe calls GET /api/v1/me with the token and expects a successful response.
-func getMe(t *testing.T, baseURL, token string) meResponse {
-	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+"/api/v1/me", nil)
+// fetchMe calls GET /api/v1/me and expects a successful response. It never
+// touches t, so it is safe to use from any goroutine.
+func fetchMe(ctx context.Context, baseURL, token string) (meResponse, error) {
+	var body meResponse
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/me", nil)
 	if err != nil {
-		t.Fatalf("build request: %v", err)
+		return body, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("GET /api/v1/me: %v", err)
+		return body, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		t.Fatalf("status = %d, want 200", res.StatusCode)
+		return body, fmt.Errorf("status = %d, want 200", res.StatusCode)
 	}
+	return body, json.NewDecoder(res.Body).Decode(&body)
+}
 
-	var body meResponse
-	if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
-		t.Fatalf("decode response: %v", err)
+// getMe is fetchMe for the test goroutine: it fails the test on any error.
+func getMe(t *testing.T, baseURL, token string) meResponse {
+	t.Helper()
+	body, err := fetchMe(t.Context(), baseURL, token)
+	if err != nil {
+		t.Fatalf("GET /api/v1/me: %v", err)
 	}
 	return body
+}
+
+// Parallel first requests of one new user must end up with a single row
+// (SPEC-F01, idempotent provisioning).
+func TestMe_ConcurrentFirstRequestsCreateOneUser(t *testing.T) {
+	// Arrange
+	api := newTestAPI(t)
+	token := api.idp.token(t, "auth0|alice", nil)
+
+	const requests = 10
+	start := make(chan struct{})
+	ids := make([]string, requests)
+	errs := make([]error, requests)
+
+	// Act
+	var wg sync.WaitGroup
+	for i := range requests {
+		wg.Go(func() {
+			<-start // Wait, so that all requests are sent together.
+			body, err := fetchMe(t.Context(), api.url, token)
+			ids[i], errs[i] = body.ID, err
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	// Assert
+	for i := range requests {
+		if errs[i] != nil {
+			t.Fatalf("request %d: %v", i, errs[i])
+		}
+		if ids[i] != ids[0] {
+			t.Errorf("request %d: id = %s, want %s", i, ids[i], ids[0])
+		}
+	}
+
+	var count int
+	if err := api.pool.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&count); err != nil {
+		t.Fatalf("count users: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("users rows = %d, want 1", count)
+	}
 }
 
 func TestMe_FirstRequestProvisionsLearner(t *testing.T) {
@@ -76,5 +128,31 @@ func TestMe_FirstRequestProvisionsLearner(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("users rows = %d, want 1", count)
+	}
+}
+
+// The role comes from the users table, never from the token (SPEC-F01 AC-12).
+// Which source is authoritative is still open there (OQ-1).
+func TestMe_RoleComesFromDatabaseNotToken(t *testing.T) {
+	api := newTestAPI(t)
+	// Forged role claim (name taken from the SPK-02 spike; our tenant does not
+	// issue it). It must not grant anything.
+	token := api.idp.token(t, "auth0|mallory", map[string]any{
+		"https://gojudge-api/roles": []string{"administrator"},
+	})
+
+	first := getMe(t, api.url, token)
+	if first.Role != "learner" {
+		t.Errorf("role with forged claim = %q, want learner", first.Role)
+	}
+
+	if _, err := api.pool.Exec(t.Context(),
+		"UPDATE users SET role = 'administrator' WHERE id = $1", first.ID); err != nil {
+		t.Fatalf("promote user: %v", err)
+	}
+
+	second := getMe(t, api.url, token)
+	if second.Role != "administrator" {
+		t.Errorf("role after database change = %q, want administrator", second.Role)
 	}
 }
