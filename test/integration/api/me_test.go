@@ -6,14 +6,8 @@ package api_test
 
 import (
 	"encoding/json"
-	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"testing"
-
-	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/auth0"
-	"github.com/ITA-Internship/GoJudge/internal/app"
-	"github.com/ITA-Internship/GoJudge/internal/httpserver"
 )
 
 // meResponse is the GET /api/v1/me body as a client sees it. It is declared here
@@ -52,20 +46,15 @@ func getMe(t *testing.T, baseURL, token string) meResponse {
 
 func TestMe_FirstRequestProvisionsLearner(t *testing.T) {
 	// Arrange
-	pool := newTestDatabase(t)
-	idp := newFakeAuth0(t)
-	srv, err := app.NewServer(httpserver.DefaultConfig(),
-		auth0.DefaultConfig(idp.issuer, audience), pool, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("build server: %v", err)
-	}
-	api := httptest.NewServer(srv.Handler())
-	t.Cleanup(api.Close)
-	token := idp.token(t, "auth0|alice", "alice@example.com", "Alice")
+	api := newTestAPI(t)
+	token := api.idp.token(t, "auth0|alice", map[string]any{
+		"email": "alice@example.com",
+		"name":  "Alice",
+	})
 
 	// Act
-	first := getMe(t, api.URL, token)
-	second := getMe(t, api.URL, token)
+	first := getMe(t, api.url, token)
+	second := getMe(t, api.url, token)
 
 	// Assert
 	if first.Role != "learner" {
@@ -82,7 +71,7 @@ func TestMe_FirstRequestProvisionsLearner(t *testing.T) {
 	}
 
 	var count int
-	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&count); err != nil {
+	if err := api.pool.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&count); err != nil {
 		t.Fatalf("count users: %v", err)
 	}
 	if count != 1 {

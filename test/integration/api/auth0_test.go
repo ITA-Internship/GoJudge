@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -65,25 +66,26 @@ func newFakeAuth0(t *testing.T) *fakeAuth0 {
 }
 
 // token returns a signed access token (header.claims.signature) valid for an hour.
-func (f *fakeAuth0) token(t *testing.T, subject, email, name string) string {
+// claims adds optional fields such as email or name and may be nil; iss, aud,
+// sub and exp are always set here.
+func (f *fakeAuth0) token(t *testing.T, subject string, claims map[string]any) string {
 	t.Helper()
 	header, err := json.Marshal(map[string]string{"alg": "RS256", "typ": "JWT", "kid": keyID})
 	if err != nil {
 		t.Fatalf("encode token header: %v", err)
 	}
-	claims, err := json.Marshal(map[string]any{
-		"iss":   f.issuer,
-		"aud":   audience,
-		"sub":   subject,
-		"email": email,
-		"name":  name,
-		"exp":   time.Now().Add(time.Hour).Unix(),
-	})
+	all := map[string]any{}
+	maps.Copy(all, claims)
+	all["iss"] = f.issuer
+	all["aud"] = audience
+	all["sub"] = subject
+	all["exp"] = time.Now().Add(time.Hour).Unix()
+	payload, err := json.Marshal(all)
 	if err != nil {
 		t.Fatalf("encode token claims: %v", err)
 	}
 
-	signed := b64(header) + "." + b64(claims)
+	signed := b64(header) + "." + b64(payload)
 	sum := sha256.Sum256([]byte(signed))
 	signature, err := rsa.SignPKCS1v15(rand.Reader, f.key, crypto.SHA256, sum[:])
 	if err != nil {
