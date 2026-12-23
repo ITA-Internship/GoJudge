@@ -180,6 +180,8 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | [.github/pull_request_template.md](.github/pull_request_template.md) | Pull request template |
 | [docs/architecture/logging.md](docs/architecture/logging.md) | Structured logging, request IDs and middleware order |
 | [docs/architecture/http-server.md](docs/architecture/http-server.md) | HTTP server configuration, health endpoints and shutdown |
+| [docs/architecture/retry.md](docs/architecture/retry.md) | Shared retry helper with exponential backoff, random jitter and per-attempt timeouts |
+| [docs/testing/mocking.md](docs/testing/mocking.md) | Automated Go interface mock generation with mockery and testify |
 
 ## Project Status
 
