@@ -7,9 +7,10 @@ package api_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httputil"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -23,24 +24,22 @@ type meResponse struct {
 	Role        string  `json:"role"`
 }
 
-// apiError is a refusal returned by the API.
-type apiError struct {
-	Status int
-	Code   string
+// meResult is whatever the API answered, success or refusal.
+type meResult struct {
+	Status  int
+	Profile meResponse // filled on 200
+	Code    string     // error code, filled otherwise
+	Raw     string     // status line, headers and body, for leak checks
 }
 
-func (e *apiError) Error() string {
-	return fmt.Sprintf("status %d, code %q", e.Status, e.Code)
-}
-
-// fetchMe calls GET /api/v1/me; an empty token sends no Authorization header.
-// A response other than 200 is returned as *apiError. It never touches t, so it
-// is safe to use from any goroutine.
-func fetchMe(ctx context.Context, baseURL, token string) (meResponse, error) {
-	var body meResponse
+// callMe calls GET /api/v1/me; an empty token sends no Authorization header.
+// An error means the call itself failed, not that the API refused it. It never
+// touches t, so it is safe to use from any goroutine.
+func callMe(ctx context.Context, baseURL, token string) (meResult, error) {
+	var result meResult
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/me", nil)
 	if err != nil {
-		return body, err
+		return result, err
 	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
@@ -48,30 +47,43 @@ func fetchMe(ctx context.Context, baseURL, token string) (meResponse, error) {
 
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return body, err
+		return result, err
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		var envelope struct {
-			Error struct {
-				Code string `json:"code"`
-			} `json:"error"`
-		}
-		// The status alone is already a useful failure, so a bad body is not fatal.
-		_ = json.NewDecoder(res.Body).Decode(&envelope)
-		return body, &apiError{Status: res.StatusCode, Code: envelope.Error.Code}
+
+	// DumpResponse reads the body and puts it back, so it can still be decoded.
+	dump, err := httputil.DumpResponse(res, true)
+	if err != nil {
+		return result, err
 	}
-	return body, json.NewDecoder(res.Body).Decode(&body)
+	result.Status, result.Raw = res.StatusCode, string(dump)
+
+	if res.StatusCode == http.StatusOK {
+		return result, json.NewDecoder(res.Body).Decode(&result.Profile)
+	}
+	var envelope struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	// The status alone is already a useful answer, so a bad body is not fatal.
+	_ = json.NewDecoder(res.Body).Decode(&envelope)
+	result.Code = envelope.Error.Code
+	return result, nil
 }
 
-// getMe is fetchMe for the test goroutine: it fails the test on any error.
+// getMe expects success and returns the profile. Use it only from the test
+// goroutine.
 func getMe(t *testing.T, baseURL, token string) meResponse {
 	t.Helper()
-	body, err := fetchMe(t.Context(), baseURL, token)
+	result, err := callMe(t.Context(), baseURL, token)
 	if err != nil {
 		t.Fatalf("GET /api/v1/me: %v", err)
 	}
-	return body
+	if result.Status != http.StatusOK {
+		t.Fatalf("GET /api/v1/me: status %d, code %q", result.Status, result.Code)
+	}
+	return result.Profile
 }
 
 // Parallel first requests of one new user must end up with a single row
@@ -91,8 +103,11 @@ func TestMe_ConcurrentFirstRequestsCreateOneUser(t *testing.T) {
 	for i := range requests {
 		wg.Go(func() {
 			<-start // Wait, so that all requests are sent together.
-			body, err := fetchMe(t.Context(), api.url, token)
-			ids[i], errs[i] = body.ID, err
+			result, err := callMe(t.Context(), api.url, token)
+			if err == nil && result.Status != http.StatusOK {
+				err = fmt.Errorf("status %d, code %q", result.Status, result.Code)
+			}
+			ids[i], errs[i] = result.Profile.ID, err
 		})
 	}
 	close(start)
@@ -244,15 +259,12 @@ func TestMe_UnauthenticatedRequestsCreateNoUser(t *testing.T) {
 		{"forged signature", forger.token(t, "auth0|mallory", nil)},
 	}
 	for _, tc := range tests {
-		_, err := fetchMe(t.Context(), api.url, tc.token)
-
-		var refusal *apiError
-		if !errors.As(err, &refusal) {
-			t.Errorf("%s: request was not refused, error = %v", tc.name, err)
-			continue
+		res, err := callMe(t.Context(), api.url, tc.token)
+		if err != nil {
+			t.Fatalf("%s: request failed: %v", tc.name, err)
 		}
-		if refusal.Status != http.StatusUnauthorized || refusal.Code != "unauthorized" {
-			t.Errorf("%s: got %v, want status 401 with code unauthorized", tc.name, refusal)
+		if res.Status != http.StatusUnauthorized || res.Code != "unauthorized" {
+			t.Errorf("%s: got %d %q, want 401 unauthorized", tc.name, res.Status, res.Code)
 		}
 	}
 
@@ -262,6 +274,75 @@ func TestMe_UnauthenticatedRequestsCreateNoUser(t *testing.T) {
 	}
 	if count != 0 {
 		t.Errorf("rejected requests created %d users, want 0", count)
+	}
+}
+
+// Losing the database is a server failure, not an authentication failure.
+func TestMe_DatabaseUnavailableReturns503(t *testing.T) {
+	api := newTestAPI(t)
+	token := api.idp.token(t, "auth0|alice", nil)
+	// The same token works while the database is up, so a later 503 is not
+	// caused by the token or the signing keys.
+	getMe(t, api.url, token)
+
+	api.pool.Close()
+	res, err := callMe(t.Context(), api.url, token)
+	if err != nil {
+		t.Fatalf("request without a database failed: %v", err)
+	}
+	if res.Status != http.StatusServiceUnavailable || res.Code != "service_unavailable" {
+		t.Errorf("request without a database: got %d %q, want 503 service_unavailable", res.Status, res.Code)
+	}
+}
+
+// Neither responses nor logs may reveal the access token or auth_subject.
+func TestMe_NeverExposesTokenOrSubject(t *testing.T) {
+	api := newTestAPI(t)
+	forger := newFakeAuth0(t)
+	forger.issuer = api.idp.issuer
+
+	const subject = "auth0|secret-subject"
+	token := api.idp.token(t, subject, nil)
+	forged := forger.token(t, subject, nil)
+
+	raw := func(token string) string {
+		res, err := callMe(t.Context(), api.url, token)
+		if err != nil {
+			t.Fatalf("request failed: %v", err)
+		}
+		return res.Raw
+	}
+
+	// Success, refusal and server failure: errors are where leaks usually happen.
+	ok := raw(token)
+	denied := raw(forged)
+	api.pool.Close()
+	failed := raw(token)
+
+	// The access log is written after the response; Close waits for it.
+	api.server.Close()
+	logs := api.logs.String()
+
+	for status, response := range map[string]string{"200": ok, "401": denied, "503": failed} {
+		if !strings.HasPrefix(response, "HTTP/1.1 "+status) {
+			t.Fatalf("scenario did not produce status %s:\n%s", status, response)
+		}
+	}
+	// Without this check an unused logger would pass the test.
+	for _, want := range []string{"authentication failed", "http request"} {
+		if !strings.Contains(logs, want) {
+			t.Fatalf("logs were not captured: no %q in %q", want, logs)
+		}
+	}
+
+	secrets := map[string]string{"access token": token, "forged token": forged, "auth_subject": subject}
+	outputs := map[string]string{"200 response": ok, "401 response": denied, "503 response": failed, "logs": logs}
+	for secretName, secret := range secrets {
+		for outputName, output := range outputs {
+			if strings.Contains(output, secret) {
+				t.Errorf("%s is exposed in the %s", secretName, outputName)
+			}
+		}
 	}
 }
 
