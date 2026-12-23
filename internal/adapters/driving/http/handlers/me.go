@@ -1,7 +1,7 @@
 package handlers
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/httperr"
@@ -29,7 +29,7 @@ func MeHandler(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(userDTO{
+	_ = json.MarshalWrite(w, userDTO{
 		ID:          userProfile.ID,
 		Email:       userProfile.Email,
 		DisplayName: userProfile.DisplayName,
