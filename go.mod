@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/auth0/go-jwt-middleware/v3 v3.4.0
+	github.com/cenkalti/backoff/v5 v5.0.3
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0

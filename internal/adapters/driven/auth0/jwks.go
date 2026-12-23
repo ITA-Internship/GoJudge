@@ -2,7 +2,6 @@ package auth0
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +12,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
+	"github.com/ITA-Internship/GoJudge/internal/retry"
 )
 
 const (
@@ -201,36 +201,9 @@ func (p *JWKSProvider) Refresh(ctx context.Context) (bool, error) {
 }
 
 func (p *JWKSProvider) fetchWithRetry(ctx context.Context) (any, error) {
-	attempts := 1 + p.cfg.JWKSMaxRetries
-	var lastErr error
-
-	for attempt := 0; attempt < attempts; attempt++ {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-
-		attemptCtx, cancel := context.WithTimeout(ctx, p.cfg.JWKSFetchTimeout)
-		keys, err := p.fetcher(attemptCtx)
-		cancel()
-		if err == nil {
-			return keys, nil
-		}
-		lastErr = err
-
-		if attempt+1 < attempts && p.retryDelay > 0 {
-			delay := p.retryDelay * time.Duration(attempt+1)
-			timer := time.NewTimer(delay)
-			select {
-			case <-ctx.Done():
-				timer.Stop()
-				return nil, ctx.Err()
-			case <-timer.C:
-			}
-		}
-	}
-
-	if lastErr == nil {
-		lastErr = errors.New("jwks fetch failed")
-	}
-	return nil, lastErr
+	return retry.Do(ctx, retry.Config{
+		MaxRetries:      p.cfg.JWKSMaxRetries,
+		AttemptTimeout:  p.cfg.JWKSFetchTimeout,
+		InitialInterval: p.retryDelay,
+	}, p.fetcher)
 }
