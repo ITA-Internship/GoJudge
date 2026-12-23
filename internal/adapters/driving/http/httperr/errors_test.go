@@ -1,7 +1,7 @@
 package httperr
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -44,7 +44,7 @@ func TestWrite(t *testing.T) {
 			}
 
 			var env envelope
-			if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
+			if err := json.UnmarshalRead(rec.Body, &env); err != nil {
 				t.Fatalf("decode JSON body: %v", err)
 			}
 			if env.Error.Code != tc.code {

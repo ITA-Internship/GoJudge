@@ -8,7 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
+	"encoding/json/v2"
 	"log/slog"
 	"math/big"
 	"net/http"
@@ -69,7 +69,7 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{
+		_ = json.MarshalWrite(w, map[string]string{
 			"issuer":   issuer,
 			"jwks_uri": issuerBase + "/.well-known/jwks.json",
 		})
@@ -92,7 +92,7 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 			"e":   base64.RawURLEncoding.EncodeToString(big.NewInt(int64(pub.E)).Bytes()),
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []any{jwk}})
+		_ = json.MarshalWrite(w, map[string]any{"keys": []any{jwk}})
 	})
 
 	client := &http.Client{
@@ -232,7 +232,7 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 			Code string `json:"code"`
 		} `json:"error"`
 	}
-	if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
+	if err := json.UnmarshalRead(rec.Body, &env); err != nil {
 		t.Fatalf("decode error envelope: %v", err)
 	}
 	if env.Error.Code != httperr.CodeServiceUnavailable {

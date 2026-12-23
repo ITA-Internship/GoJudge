@@ -3,7 +3,7 @@ package middleware
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -142,7 +142,7 @@ func TestAuthenticate_HeaderFailures(t *testing.T) {
 			}
 
 			var env decodedErrorEnvelope
-			if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
+			if err := json.UnmarshalRead(rec.Body, &env); err != nil {
 				t.Fatalf("decode error envelope: %v", err)
 			}
 			if env.Error.Code != httperr.CodeUnauthorized || env.Error.Message != "Authentication required." {
@@ -274,7 +274,7 @@ func TestAuthenticate_ErrorMapping(t *testing.T) {
 			}
 
 			var env decodedErrorEnvelope
-			if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
+			if err := json.UnmarshalRead(rec.Body, &env); err != nil {
 				t.Fatalf("decode error envelope: %v", err)
 			}
 			if env.Error.Code != tc.wantCode || env.Error.Message != tc.wantMessage {
