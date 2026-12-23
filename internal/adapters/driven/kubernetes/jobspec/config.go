@@ -12,12 +12,11 @@ import (
 type Config struct {
 	Namespace        string
 	Image            string
-	RuntimeClass     string // gVisor with network=none
 	MaxTimeLimit     time.Duration
 	MaxMemoryLimit   resource.Quantity
 	CPULimit         resource.Quantity
 	TmpSizeLimit     resource.Quantity
-	ActiveDeadline   time.Duration // covers Pod startup, compilation and tests
+	StartupBudget    time.Duration // Pod startup and compilation, added to the submission time limit
 	TTLAfterFinished time.Duration
 }
 
@@ -31,14 +30,12 @@ func (c Config) Validate() error {
 	err := errors.Join(
 		notEmpty("namespace", c.Namespace),
 		notEmpty("image", c.Image),
-		notEmpty("runtime class", c.RuntimeClass),
 		positiveDuration("max time limit", c.MaxTimeLimit),
-		positiveDuration("active deadline", c.ActiveDeadline),
+		positiveDuration("startup budget", c.StartupBudget),
 		positiveDuration("TTL after finished", c.TTLAfterFinished),
 		positiveQuantity("max memory limit", c.MaxMemoryLimit),
 		positiveQuantity("CPU limit", c.CPULimit),
 		positiveQuantity("tmp size limit", c.TmpSizeLimit),
-		deadlineAboveTimeLimit(c.ActiveDeadline, c.MaxTimeLimit),
 	)
 
 	if err != nil {
@@ -113,14 +110,6 @@ func quantityWithin(name string, val resource.Quantity, limit resource.Quantity)
 
 	if val.Cmp(limit) > 0 {
 		return fmt.Errorf("%s (%s) must not exceed %s", name, val.String(), limit.String())
-	}
-
-	return nil
-}
-
-func deadlineAboveTimeLimit(deadline time.Duration, timeLimit time.Duration) error {
-	if deadline > 0 && timeLimit > 0 && deadline <= timeLimit {
-		return fmt.Errorf("active deadline %s must be greater than max time limit %s", deadline, timeLimit)
 	}
 
 	return nil

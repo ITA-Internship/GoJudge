@@ -23,8 +23,8 @@ func TestBuildJob(t *testing.T) {
 	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 0 {
 		t.Errorf("BackoffLimit = %v, want 0", job.Spec.BackoffLimit)
 	}
-	if job.Spec.ActiveDeadlineSeconds == nil || *job.Spec.ActiveDeadlineSeconds != 60 {
-		t.Errorf("ActiveDeadlineSeconds = %v, want 60", job.Spec.ActiveDeadlineSeconds)
+	if job.Spec.ActiveDeadlineSeconds == nil || *job.Spec.ActiveDeadlineSeconds != 32 {
+		t.Errorf("ActiveDeadlineSeconds = %v, want 32 (2s time limit + 30s startup budget)", job.Spec.ActiveDeadlineSeconds)
 	}
 	if job.Spec.TTLSecondsAfterFinished == nil || *job.Spec.TTLSecondsAfterFinished != 300 {
 		t.Errorf("TTLSecondsAfterFinished = %v, want 300", job.Spec.TTLSecondsAfterFinished)
@@ -33,18 +33,42 @@ func TestBuildJob(t *testing.T) {
 
 func TestBuildJob_RoundsDurationsUp(t *testing.T) {
 	c := validConfig()
-	c.ActiveDeadline = 5500 * time.Millisecond
 	c.TTLAfterFinished = 1500 * time.Millisecond
+	s := validSubmission()
+	s.TimeLimit = 1500 * time.Millisecond
 
-	job, err := BuildJob(c, validSubmission())
+	job, err := BuildJob(c, s)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
-	if got := *job.Spec.ActiveDeadlineSeconds; got != 6 {
-		t.Errorf("ActiveDeadlineSeconds = %d, want 6", got)
+	if got := *job.Spec.ActiveDeadlineSeconds; got != 32 {
+		t.Errorf("ActiveDeadlineSeconds = %d, want 32 (1.5s + 30s rounded up)", got)
 	}
 	if got := *job.Spec.TTLSecondsAfterFinished; got != 2 {
 		t.Errorf("TTLSecondsAfterFinished = %d, want 2", got)
+	}
+}
+
+func TestBuildJob_DeadlineFollowsTimeLimit(t *testing.T) {
+	fast := validSubmission()
+	fast.TimeLimit = time.Second
+	slow := validSubmission()
+	slow.TimeLimit = 5 * time.Second
+
+	fastJob, err := BuildJob(validConfig(), fast)
+	if err != nil {
+		t.Fatalf("BuildJob: %v", err)
+	}
+	slowJob, err := BuildJob(validConfig(), slow)
+	if err != nil {
+		t.Fatalf("BuildJob: %v", err)
+	}
+
+	if got := *fastJob.Spec.ActiveDeadlineSeconds; got != 31 {
+		t.Errorf("1s time limit: ActiveDeadlineSeconds = %d, want 31", got)
+	}
+	if got := *slowJob.Spec.ActiveDeadlineSeconds; got != 35 {
+		t.Errorf("5s time limit: ActiveDeadlineSeconds = %d, want 35", got)
 	}
 }
 

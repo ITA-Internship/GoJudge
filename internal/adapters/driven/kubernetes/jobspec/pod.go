@@ -6,6 +6,9 @@ import corev1 "k8s.io/api/core/v1"
 // It has to be agreed with the runner image (INF-12b).
 const runnerUID int64 = 65532
 
+// runtimeClass selects the gVisor handler with network=none
+const runtimeClass = "gvisor-nonet"
+
 func podSpec(c Config, s Submission) corev1.PodSpec {
 	resources := corev1.ResourceList{
 		corev1.ResourceCPU:    c.CPULimit,
@@ -14,7 +17,7 @@ func podSpec(c Config, s Submission) corev1.PodSpec {
 
 	return corev1.PodSpec{
 		RestartPolicy:                corev1.RestartPolicyNever,
-		RuntimeClassName:             new(c.RuntimeClass), // gVisor
+		RuntimeClassName:             new(runtimeClass),
 		AutomountServiceAccountToken: new(false),
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot: new(true),

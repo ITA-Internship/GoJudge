@@ -12,8 +12,8 @@ func TestPodSpec(t *testing.T) {
 	s := validSubmission()
 	pod := podSpec(c, s)
 
-	if pod.RuntimeClassName == nil || *pod.RuntimeClassName != c.RuntimeClass {
-		t.Errorf("RuntimeClassName = %v, want %q", pod.RuntimeClassName, c.RuntimeClass)
+	if pod.RuntimeClassName == nil || *pod.RuntimeClassName != "gvisor-nonet" {
+		t.Errorf("RuntimeClassName = %v, want %q", pod.RuntimeClassName, "gvisor-nonet")
 	}
 
 	if len(pod.Containers) != 1 {

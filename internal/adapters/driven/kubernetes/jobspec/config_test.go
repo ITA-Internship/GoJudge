@@ -13,12 +13,11 @@ func validConfig() Config {
 	return Config{
 		Namespace:        "judge",
 		Image:            "gojudge-runner:test",
-		RuntimeClass:     "gvisor-nonet",
 		MaxTimeLimit:     5 * time.Second,
 		MaxMemoryLimit:   resource.MustParse("512Mi"),
 		CPULimit:         resource.MustParse("1"),
 		TmpSizeLimit:     resource.MustParse("256Mi"),
-		ActiveDeadline:   60 * time.Second,
+		StartupBudget:    30 * time.Second,
 		TTLAfterFinished: 5 * time.Minute,
 	}
 }
@@ -45,17 +44,14 @@ func TestConfigValidate_Invalid(t *testing.T) {
 	}{
 		{"no namespace", func(c *Config) { c.Namespace = "" }, "namespace must not be empty"},
 		{"no image", func(c *Config) { c.Image = "" }, "image must not be empty"},
-		{"no runtime class", func(c *Config) { c.RuntimeClass = "" }, "runtime class must not be empty"},
 		{"no max time limit", func(c *Config) { c.MaxTimeLimit = 0 }, "max time limit must be greater than zero"},
 		{"negative max time limit", func(c *Config) { c.MaxTimeLimit = -time.Second }, "max time limit must be greater than zero"},
-		{"no active deadline", func(c *Config) { c.ActiveDeadline = 0 }, "active deadline must be greater than zero"},
+		{"no startup budget", func(c *Config) { c.StartupBudget = 0 }, "startup budget must be greater than zero"},
 		{"no ttl", func(c *Config) { c.TTLAfterFinished = 0 }, "TTL after finished must be greater than zero"},
 		{"no max memory limit", func(c *Config) { c.MaxMemoryLimit = resource.Quantity{} }, "max memory limit must be greater than zero"},
 		{"no cpu limit", func(c *Config) { c.CPULimit = resource.Quantity{} }, "CPU limit must be greater than zero"},
 		{"negative cpu limit", func(c *Config) { c.CPULimit = resource.MustParse("-1") }, "CPU limit must be greater than zero"},
 		{"no tmp size limit", func(c *Config) { c.TmpSizeLimit = resource.Quantity{} }, "tmp size limit must be greater than zero"},
-		{"deadline equal to max time limit", func(c *Config) { c.ActiveDeadline = c.MaxTimeLimit }, "active deadline 5s must be greater than max time limit 5s"},
-		{"deadline below max time limit", func(c *Config) { c.ActiveDeadline = time.Second }, "active deadline 1s must be greater than max time limit 5s"},
 	}
 
 	for _, tc := range tests {
@@ -79,8 +75,8 @@ func TestConfigValidate_ReportsEveryField(t *testing.T) {
 		t.Fatal("Validate: expected an error")
 	}
 	for _, field := range []string{
-		"namespace", "image", "runtime class",
-		"max time limit", "active deadline", "TTL after finished",
+		"namespace", "image",
+		"max time limit", "startup budget", "TTL after finished",
 		"max memory limit", "CPU limit", "tmp size limit",
 	} {
 		if !strings.Contains(err.Error(), field) {
