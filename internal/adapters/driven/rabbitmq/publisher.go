@@ -3,15 +3,20 @@ package rabbitmq
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
+	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
 	"github.com/ITA-Internship/GoJudge/internal/ports"
 	"github.com/ThreeDotsLabs/watermill"
 	wmamqp "github.com/ThreeDotsLabs/watermill-amqp/v3/pkg/amqp"
 	"github.com/ThreeDotsLabs/watermill/message"
 	"github.com/google/uuid"
 )
+
+var _ ports.SubmissionEventPublisher = (*SubmissionEventPublisher)(nil)
 
 const (
 	SchemaVersion       = 1
@@ -26,11 +31,11 @@ type submissionDispatchPayload struct {
 	SubmittedAt   string `json:"submitted_at"`
 }
 
-type Publisher struct {
+type SubmissionEventPublisher struct {
 	pub *wmamqp.Publisher
 }
 
-func NewPublisher(amqpURL string, logger watermill.LoggerAdapter) (*Publisher, error) {
+func NewSubmissionEventPublisher(amqpURL string, logger watermill.LoggerAdapter) (*SubmissionEventPublisher, error) {
 	if logger == nil {
 		logger = watermill.NopLogger{}
 	}
@@ -50,13 +55,19 @@ func NewPublisher(amqpURL string, logger watermill.LoggerAdapter) (*Publisher, e
 
 	pub, err := wmamqp.NewPublisher(cfg, logger)
 	if err != nil {
+		if _, ok := errors.AsType[*url.Error](err); ok {
+			return nil, errors.New("create watermill amqp publisher: invalid AMQP URL")
+		}
 		return nil, fmt.Errorf("create watermill amqp publisher: %w", err)
 	}
 
-	return &Publisher{pub: pub}, nil
+	return &SubmissionEventPublisher{pub: pub}, nil
 }
 
-func (p *Publisher) Publish(ctx context.Context, event ports.SubmissionDispatchEvent) error {
+func (p *SubmissionEventPublisher) Publish(ctx context.Context, event submission.SubmissionDispatchEvent) error {
+	if p == nil || p.pub == nil {
+		return fmt.Errorf("publisher is not initialized")
+	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("publish aborted: %w", err)
 	}
@@ -94,8 +105,8 @@ func (p *Publisher) Publish(ctx context.Context, event ports.SubmissionDispatchE
 	return nil
 }
 
-func (p *Publisher) Close() error {
-	if p.pub == nil {
+func (p *SubmissionEventPublisher) Close() error {
+	if p == nil || p.pub == nil {
 		return nil
 	}
 	return p.pub.Close()

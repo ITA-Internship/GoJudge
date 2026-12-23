@@ -2,19 +2,11 @@ package ports
 
 import (
 	"context"
-	"time"
 
-	"github.com/google/uuid"
+	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
 )
 
-type SubmissionDispatchEvent struct {
-	SubmissionID uuid.UUID
-	ProblemID    uuid.UUID
-	UserID       uuid.UUID
-	SubmittedAt  time.Time
-}
-
-type SubmittedPublisher interface {
-	Publish(ctx context.Context, msg SubmissionDispatchEvent) error
+type SubmissionEventPublisher interface {
+	Publish(ctx context.Context, msg submission.SubmissionDispatchEvent) error
 	Close() error
 }

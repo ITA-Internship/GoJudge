@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ITA-Internship/GoJudge/internal/ports"
+	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
 	"github.com/ThreeDotsLabs/watermill"
 	wmamqp "github.com/ThreeDotsLabs/watermill-amqp/v3/pkg/amqp"
 	"github.com/google/uuid"
@@ -56,7 +56,7 @@ func TestPublisher_PublishAndContract(t *testing.T) {
 
 	purgeQueue(t, amqpURL, DispatchQueueName)
 
-	pub, err := NewPublisher(amqpURL, watermill.NopLogger{})
+	pub, err := NewSubmissionEventPublisher(amqpURL, watermill.NopLogger{})
 	if err != nil {
 		t.Fatalf("NewPublisher failed: %v", err)
 	}
@@ -86,11 +86,11 @@ func TestPublisher_PublishAndContract(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		event ports.SubmissionDispatchEvent
+		event submission.SubmissionDispatchEvent
 	}{
 		{
 			name: "explicit UTC timestamp",
-			event: ports.SubmissionDispatchEvent{
+			event: submission.SubmissionDispatchEvent{
 				SubmissionID: uuid.New(),
 				ProblemID:    uuid.New(),
 				UserID:       uuid.New(),
@@ -157,7 +157,7 @@ func TestPublisher_PublishAndContract(t *testing.T) {
 func TestPublisher_PublishFailures(t *testing.T) {
 	amqpURL := getTestAMQPURL(t)
 
-	pub, err := NewPublisher(amqpURL, watermill.NopLogger{})
+	pub, err := NewSubmissionEventPublisher(amqpURL, watermill.NopLogger{})
 	if err != nil {
 		t.Fatalf("NewPublisher failed: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestPublisher_PublishFailures(t *testing.T) {
 		t.Fatalf("Close failed: %v", err)
 	}
 
-	err = pub.Publish(context.Background(), ports.SubmissionDispatchEvent{
+	err = pub.Publish(context.Background(), submission.SubmissionDispatchEvent{
 		SubmissionID: uuid.New(),
 		ProblemID:    uuid.New(),
 		UserID:       uuid.New(),
@@ -173,5 +173,44 @@ func TestPublisher_PublishFailures(t *testing.T) {
 	})
 	if err == nil {
 		t.Fatal("expected error when publishing through a closed publisher, got nil")
+	}
+
+	conn, err := amqp.Dial(amqpURL)
+	if err != nil {
+		t.Fatalf("dial rabbitmq: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		t.Fatalf("open channel: %v", err)
+	}
+	defer func() { _ = ch.Close() }()
+
+	if err := ch.ExchangeDelete(DeadLetterExchange, false, false); err != nil {
+		t.Fatalf("delete exchange: %v", err)
+	}
+	t.Cleanup(func() {
+		cleanConn, err := amqp.Dial(amqpURL)
+		if err != nil {
+			return
+		}
+		defer func() { _ = cleanConn.Close() }()
+
+		cleanCh, err := cleanConn.Channel()
+		if err != nil {
+			return
+		}
+		defer func() { _ = cleanCh.Close() }()
+
+		_ = cleanCh.ExchangeDelete(DeadLetterExchange, false, false)
+		_ = DeclareTopology(amqpURL)
+	})
+
+	if err := ch.ExchangeDeclare(DeadLetterExchange, amqp.ExchangeDirect, true, false, false, false, nil); err != nil {
+		t.Fatalf("declare conflicting exchange: %v", err)
+	}
+	if err := DeclareTopology(amqpURL); err == nil {
+		t.Fatal("expected error from DeclareTopology on conflicting exchange type, got nil")
 	}
 }

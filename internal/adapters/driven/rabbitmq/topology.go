@@ -1,7 +1,9 @@
 package rabbitmq
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 
 	amqp "github.com/rabbitmq/amqp091-go"
 )
@@ -15,6 +17,9 @@ const (
 func DeclareTopology(amqpURL string) error {
 	conn, err := amqp.Dial(amqpURL)
 	if err != nil {
+		if _, ok := errors.AsType[*url.Error](err); ok {
+			return errors.New("rabbitmq dial: invalid AMQP URL")
+		}
 		return fmt.Errorf("rabbitmq dial: %w", err)
 	}
 	defer func() { _ = conn.Close() }()
