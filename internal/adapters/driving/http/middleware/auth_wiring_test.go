@@ -2,7 +2,6 @@ package middleware_test
 
 import (
 	"bytes"
-	"context"
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
@@ -18,6 +17,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/mock"
+
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/auth0"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/httperr"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
@@ -25,22 +26,6 @@ import (
 	"github.com/ITA-Internship/GoJudge/internal/core/user"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
-
-type fakeUserProvisioner struct {
-	calls      int
-	lastClaims user.IdentityClaims
-	user       user.User
-	err        error
-}
-
-func (f *fakeUserProvisioner) Provision(_ context.Context, claims user.IdentityClaims) (user.User, error) {
-	f.calls++
-	f.lastClaims = claims
-	if f.err != nil {
-		return user.User{}, f.err
-	}
-	return f.user, nil
-}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -137,14 +122,19 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 
 	email := "learner@example.com"
 	displayName := "Jane Learner"
-	prov := &fakeUserProvisioner{
-		user: user.User{
-			ID:          "6f1c0a52-3c8e-4d7b-9a51-1f2d3e4a5b6c",
-			Email:       &email,
-			DisplayName: &displayName,
-			Role:        user.RoleLearner,
-		},
+	wantClaims := user.IdentityClaims{
+		Subject:     "auth0|user-123",
+		Email:       &email,
+		DisplayName: &displayName,
 	}
+	wantUser := user.User{
+		ID:          "6f1c0a52-3c8e-4d7b-9a51-1f2d3e4a5b6c",
+		Email:       &email,
+		DisplayName: &displayName,
+		Role:        user.RoleLearner,
+	}
+	prov := NewMockProvisioner(t)
+	prov.EXPECT().Provision(mock.Anything, wantClaims).Return(wantUser, nil).Times(2)
 
 	svc, err := auth.NewService(validator, prov)
 	if err != nil {
@@ -202,9 +192,6 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 	if gotUser.Role != user.RoleLearner {
 		t.Fatalf("role = %q, want %q", gotUser.Role, user.RoleLearner)
 	}
-	if prov.lastClaims.Subject != "auth0|user-123" {
-		t.Fatalf("claims.Subject = %q, want auth0|user-123", prov.lastClaims.Subject)
-	}
 
 	// Outage within 24h stale grace continues serving.
 	mu.Lock()
@@ -216,15 +203,12 @@ func TestAuthenticate_EndToEndHexagonalWiring(t *testing.T) {
 	}
 
 	// Outage past 24h stale grace returns 503 and logs reason_code without secrets.
+	// Provisioner is expected only twice above, so an unexpected 3rd call fails the test.
 	logBuf.Reset()
-	callsBefore := prov.calls
 	advanceClock(24 * time.Hour)
 	rec := doReq()
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expired stale cache status = %d, want 503; body = %s", rec.Code, rec.Body.String())
-	}
-	if prov.calls != callsBefore {
-		t.Fatal("user provisioner must not be called when JWKS is unavailable")
 	}
 
 	var env struct {
