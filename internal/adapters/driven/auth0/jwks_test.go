@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -57,6 +58,7 @@ type fakeOIDCServer struct {
 	keys        []jwksKeyEntry
 	failJWKS    bool
 	jwksDelay   time.Duration
+	jwksGate    func(context.Context) error
 	jwksHits    atomic.Int32
 	discHits    atomic.Int32
 	remaining50 atomic.Int32
@@ -111,7 +113,13 @@ func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
 			if req.URL.Path == "/.well-known/jwks.json" {
 				f.mu.RLock()
 				delay := f.jwksDelay
+				gate := f.jwksGate
 				f.mu.RUnlock()
+				if gate != nil {
+					if err := gate(req.Context()); err != nil {
+						return nil, err
+					}
+				}
 				if delay > 0 {
 					timer := time.NewTimer(delay)
 					select {
@@ -162,6 +170,12 @@ func (f *fakeOIDCServer) setDelay(d time.Duration) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.jwksDelay = d
+}
+
+func (f *fakeOIDCServer) setJWKSGate(gate func(context.Context) error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jwksGate = gate
 }
 
 func rsaPublicJWK(kid string, pub *rsa.PublicKey) map[string]any {
@@ -498,5 +512,505 @@ func TestJWKSProvider_ConcurrentAccess(t *testing.T) {
 	runBatch()
 	if hits := oidc.jwksHits.Load(); hits != 2 {
 		t.Fatalf("jwks hits after concurrent post-TTL batch = %d, want 2", hits)
+	}
+}
+
+func TestJWKSProvider_RefreshDoesNotBlockFreshCacheReads(t *testing.T) {
+	key1 := generateTestKey(t)
+	key2 := generateTestKey(t)
+	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+	clock := newFakeClock(time.Now())
+
+	cfg := DefaultConfig(oidc.issuer(), testAudience)
+	cfg.JWKSMaxRetries = 0
+	provider, err := NewJWKSProvider(cfg,
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
+	)
+	if err != nil {
+		t.Fatalf("NewJWKSProvider: %v", err)
+	}
+
+	v, err := NewJWKSValidator(cfg, provider)
+	if err != nil {
+		t.Fatalf("NewJWKSValidator: %v", err)
+	}
+
+	tok1 := signTokenWithKID(t, key1, "key-1", oidc.issuer(), time.Now())
+	if _, err := v.ValidateToken(context.Background(), tok1); err != nil {
+		t.Fatalf("warm cache validation failed: %v", err)
+	}
+
+	oidc.setKeys(
+		jwksKeyEntry{kid: "key-1", key: key1},
+		jwksKeyEntry{kid: "key-2", key: key2},
+	)
+
+	refreshStarted := make(chan struct{})
+	releaseRefresh := make(chan struct{})
+	var startOnce sync.Once
+	oidc.setJWKSGate(func(ctx context.Context) error {
+		startOnce.Do(func() { close(refreshStarted) })
+		select {
+		case <-releaseRefresh:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+
+	type refreshResult struct {
+		refreshed bool
+		err       error
+	}
+	refreshDone := make(chan refreshResult, 1)
+	go func() {
+		refreshed, err := provider.Refresh(context.Background())
+		refreshDone <- refreshResult{refreshed: refreshed, err: err}
+	}()
+
+	select {
+	case <-refreshStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Refresh fetch to start")
+	}
+
+	readDone := make(chan error, 1)
+	go func() {
+		_, err := v.ValidateToken(context.Background(), tok1)
+		readDone <- err
+	}()
+
+	select {
+	case err := <-readDone:
+		if err != nil {
+			t.Fatalf("fresh cache read during slow Refresh failed: %v", err)
+		}
+	case <-time.After(time.Second):
+		close(releaseRefresh)
+		t.Fatal("fresh cache read blocked while Refresh was in flight")
+	}
+
+	close(releaseRefresh)
+	res := <-refreshDone
+	if res.err != nil || !res.refreshed {
+		t.Fatalf("Refresh() = (%v, %v), want (true, nil)", res.refreshed, res.err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 2 {
+		t.Fatalf("jwks hits = %d, want 2", hits)
+	}
+
+	oidc.setJWKSGate(nil)
+	tok2 := signTokenWithKID(t, key2, "key-2", oidc.issuer(), time.Now())
+	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
+		t.Fatalf("validation with refreshed key-2 failed: %v", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 2 {
+		t.Fatalf("jwks hits after key-2 validation = %d, want 2", hits)
+	}
+}
+
+func TestJWKSProvider_ConcurrentRefreshDeduplicatesFetches(t *testing.T) {
+	key1 := generateTestKey(t)
+	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+	clock := newFakeClock(time.Now())
+
+	cfg := DefaultConfig(oidc.issuer(), testAudience)
+	cfg.JWKSMaxRetries = 0
+	provider, err := NewJWKSProvider(cfg,
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
+		WithRefreshCooldown(10*time.Second),
+	)
+	if err != nil {
+		t.Fatalf("NewJWKSProvider: %v", err)
+	}
+
+	if _, err := provider.KeyFunc(context.Background()); err != nil {
+		t.Fatalf("warm cache KeyFunc failed: %v", err)
+	}
+
+	fetchStarted := make(chan struct{})
+	releaseFetch := make(chan struct{})
+	var startOnce sync.Once
+	oidc.setJWKSGate(func(ctx context.Context) error {
+		startOnce.Do(func() { close(fetchStarted) })
+		select {
+		case <-releaseFetch:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+
+	const callers = 10
+	start := make(chan struct{})
+	type refreshOutcome struct {
+		refreshed bool
+		err       error
+	}
+	outcomes := make(chan refreshOutcome, callers)
+
+	for i := 0; i < callers; i++ {
+		go func() {
+			<-start
+			refreshed, err := provider.Refresh(context.Background())
+			outcomes <- refreshOutcome{refreshed: refreshed, err: err}
+		}()
+	}
+
+	close(start)
+
+	select {
+	case <-fetchStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Refresh fetch to start")
+	}
+
+	// All remaining callers within cooldown must return immediately without blocking on the in-flight fetch.
+	skipped := 0
+	for i := 0; i < callers-1; i++ {
+		select {
+		case out := <-outcomes:
+			if out.err != nil {
+				close(releaseFetch)
+				t.Fatalf("concurrent Refresh returned error: %v", out.err)
+			}
+			if out.refreshed {
+				close(releaseFetch)
+				t.Fatal("expected cooldown caller to return refreshed=false before in-flight fetch finished")
+			}
+			skipped++
+		case <-time.After(time.Second):
+			close(releaseFetch)
+			t.Fatalf("cooldown callers blocked while Refresh fetch was in flight (got %d/%d)", skipped, callers-1)
+		}
+	}
+
+	close(releaseFetch)
+
+	select {
+	case out := <-outcomes:
+		if out.err != nil || !out.refreshed {
+			t.Fatalf("leading Refresh() = (%v, %v), want (true, nil)", out.refreshed, out.err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for leading Refresh to complete")
+	}
+
+	if hits := oidc.jwksHits.Load(); hits != 2 {
+		t.Fatalf("jwks hits = %d, want 2 (1 warm + 1 refresh)", hits)
+	}
+}
+
+func TestJWKSProvider_ConcurrentExpiredCacheFetchFailure(t *testing.T) {
+	key1 := generateTestKey(t)
+	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+	clock := newFakeClock(time.Now())
+
+	cfg := DefaultConfig(oidc.issuer(), testAudience)
+	cfg.JWKSMaxRetries = 1
+	provider, err := NewJWKSProvider(cfg,
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
+	)
+	if err != nil {
+		t.Fatalf("NewJWKSProvider: %v", err)
+	}
+
+	if _, err := provider.KeyFunc(context.Background()); err != nil {
+		t.Fatalf("warm cache KeyFunc failed: %v", err)
+	}
+
+	runConcurrentExpiredFetch := func(t *testing.T) []error {
+		t.Helper()
+
+		fetchStarted := make(chan struct{})
+		releaseFetch := make(chan struct{})
+		var startOnce sync.Once
+		oidc.setJWKSGate(func(ctx context.Context) error {
+			startOnce.Do(func() { close(fetchStarted) })
+			select {
+			case <-releaseFetch:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
+
+		const callers = 8
+		errs := make([]error, callers)
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[0] = provider.KeyFunc(context.Background())
+		}()
+
+		select {
+		case <-fetchStarted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("timed out waiting for leading expired-cache fetch")
+		}
+
+		followersReady := make(chan struct{}, callers-1)
+		for i := 1; i < callers; i++ {
+			wg.Add(1)
+			go func(idx int) {
+				defer wg.Done()
+				followersReady <- struct{}{}
+				_, errs[idx] = provider.KeyFunc(context.Background())
+			}(i)
+		}
+		for i := 0; i < callers-1; i++ {
+			<-followersReady
+		}
+		// Allow followers to enter singleflight before releasing the failing upstream call.
+		time.Sleep(25 * time.Millisecond)
+
+		close(releaseFetch)
+		wg.Wait()
+		oidc.setJWKSGate(nil)
+		return errs
+	}
+
+	oidc.setFailJWKS(true)
+
+	// Within the 24h stale grace window, all concurrent callers fall back to stale keys using one shared fetch.
+	clock.Advance(cfg.JWKSCacheTTL + time.Minute)
+	hitsBefore := oidc.jwksHits.Load()
+	errs := runConcurrentExpiredFetch(t)
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("caller %d within stale grace returned err = %v, want nil", i, err)
+		}
+	}
+	if delta := oidc.jwksHits.Load() - hitsBefore; delta != 2 {
+		t.Fatalf("jwks hits during concurrent stale fallback = %d, want 2 (1 attempt + 1 retry)", delta)
+	}
+
+	// Past the 24h stale grace window, all concurrent callers receive ErrJWKSUnavailable from one shared fetch.
+	clock.Advance(cfg.JWKSStaleGrace + time.Minute)
+	hitsBefore = oidc.jwksHits.Load()
+	errs = runConcurrentExpiredFetch(t)
+	for i, err := range errs {
+		if !errors.Is(err, auth.ErrJWKSUnavailable) {
+			t.Fatalf("caller %d past stale grace err = %v, want ErrJWKSUnavailable", i, err)
+		}
+	}
+	if delta := oidc.jwksHits.Load() - hitsBefore; delta != 2 {
+		t.Fatalf("jwks hits during concurrent outage past grace = %d, want 2 (1 attempt + 1 retry)", delta)
+	}
+}
+
+func TestJWKSProvider_CancelledWaiterDoesNotCancelSharedFetch(t *testing.T) {
+	key1 := generateTestKey(t)
+	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+
+	cfg := DefaultConfig(oidc.issuer(), testAudience)
+	cfg.JWKSMaxRetries = 0
+	provider, err := NewJWKSProvider(cfg,
+		WithHTTPClient(oidc.httpClient()),
+		WithRetryDelay(0),
+	)
+	if err != nil {
+		t.Fatalf("NewJWKSProvider: %v", err)
+	}
+
+	fetchStarted := make(chan struct{})
+	releaseFetch := make(chan struct{})
+	var upstreamCancelled atomic.Bool
+	var startOnce sync.Once
+	oidc.setJWKSGate(func(ctx context.Context) error {
+		startOnce.Do(func() { close(fetchStarted) })
+		select {
+		case <-releaseFetch:
+			return nil
+		case <-ctx.Done():
+			upstreamCancelled.Store(true)
+			return ctx.Err()
+		}
+	})
+
+	ctxA, cancelA := context.WithCancel(context.Background())
+	defer cancelA()
+
+	errACh := make(chan error, 1)
+	go func() {
+		_, err := provider.KeyFunc(ctxA)
+		errACh <- err
+	}()
+
+	select {
+	case <-fetchStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for shared fetch to start")
+	}
+
+	waiterReady := make(chan struct{})
+	errBCh := make(chan error, 1)
+	go func() {
+		close(waiterReady)
+		_, err := provider.KeyFunc(context.Background())
+		errBCh <- err
+	}()
+	<-waiterReady
+	// Give the second waiter time to attach to the in-flight singleflight group.
+	time.Sleep(25 * time.Millisecond)
+
+	cancelA()
+
+	select {
+	case errA := <-errACh:
+		if !errors.Is(errA, auth.ErrJWKSUnavailable) || !strings.Contains(errA.Error(), context.Canceled.Error()) {
+			close(releaseFetch)
+			t.Fatalf("cancelled caller err = %v, want ErrJWKSUnavailable wrapping context.Canceled", errA)
+		}
+	case <-time.After(time.Second):
+		close(releaseFetch)
+		t.Fatal("cancelled caller did not return promptly")
+	}
+
+	close(releaseFetch)
+
+	select {
+	case errB := <-errBCh:
+		if errB != nil {
+			t.Fatalf("second waiter err = %v, want nil", errB)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for second waiter to finish")
+	}
+
+	if upstreamCancelled.Load() {
+		t.Fatal("upstream fetch context was cancelled when the initiating caller cancelled")
+	}
+	if hits := oidc.jwksHits.Load(); hits != 1 {
+		t.Fatalf("jwks hits = %d, want 1", hits)
+	}
+
+	oidc.setJWKSGate(nil)
+	if _, err := provider.KeyFunc(context.Background()); err != nil {
+		t.Fatalf("cached KeyFunc after shared fetch failed: %v", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 1 {
+		t.Fatalf("jwks hits after cache hit = %d, want 1", hits)
+	}
+}
+
+func TestJWKSProvider_RefreshAndTTLExpiry(t *testing.T) {
+	key1 := generateTestKey(t)
+	key2 := generateTestKey(t)
+	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+	clock := newFakeClock(time.Now())
+
+	cfg := DefaultConfig(oidc.issuer(), testAudience)
+	cfg.JWKSMaxRetries = 0
+	provider, err := NewJWKSProvider(cfg,
+		WithHTTPClient(oidc.httpClient()),
+		WithClock(clock.Now),
+		WithRetryDelay(0),
+		WithRefreshCooldown(10*time.Second),
+	)
+	if err != nil {
+		t.Fatalf("NewJWKSProvider: %v", err)
+	}
+
+	v, err := NewJWKSValidator(cfg, provider)
+	if err != nil {
+		t.Fatalf("NewJWKSValidator: %v", err)
+	}
+
+	tok1 := signTokenWithKID(t, key1, "key-1", oidc.issuer(), time.Now())
+	if _, err := v.ValidateToken(context.Background(), tok1); err != nil {
+		t.Fatalf("initial validation failed: %v", err)
+	}
+
+	clock.Advance(cfg.JWKSCacheTTL + time.Minute)
+	oidc.setKeys(
+		jwksKeyEntry{kid: "key-1", key: key1},
+		jwksKeyEntry{kid: "key-2", key: key2},
+	)
+
+	fetchStarted := make(chan struct{})
+	releaseFetch := make(chan struct{})
+	var startOnce sync.Once
+	oidc.setJWKSGate(func(ctx context.Context) error {
+		startOnce.Do(func() { close(fetchStarted) })
+		select {
+		case <-releaseFetch:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+
+	keyFuncErrCh := make(chan error, 1)
+	go func() {
+		_, err := provider.KeyFunc(context.Background())
+		keyFuncErrCh <- err
+	}()
+
+	select {
+	case <-fetchStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for TTL-expired fetch to start")
+	}
+
+	type refreshResult struct {
+		refreshed bool
+		err       error
+	}
+	refreshReady := make(chan struct{})
+	refreshDone := make(chan refreshResult, 1)
+	go func() {
+		close(refreshReady)
+		refreshed, err := provider.Refresh(context.Background())
+		refreshDone <- refreshResult{refreshed: refreshed, err: err}
+	}()
+	<-refreshReady
+	// Give Refresh time to attach to the in-flight singleflight group before releasing the fetch.
+	time.Sleep(25 * time.Millisecond)
+
+	close(releaseFetch)
+
+	if err := <-keyFuncErrCh; err != nil {
+		t.Fatalf("TTL-expired KeyFunc err = %v, want nil", err)
+	}
+	res := <-refreshDone
+	if res.err != nil || !res.refreshed {
+		t.Fatalf("Refresh() = (%v, %v), want (true, nil)", res.refreshed, res.err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 2 {
+		t.Fatalf("jwks hits after shared TTL-expiry and Refresh = %d, want 2", hits)
+	}
+
+	oidc.setJWKSGate(nil)
+	tok2 := signTokenWithKID(t, key2, "key-2", oidc.issuer(), time.Now())
+	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
+		t.Fatalf("key-2 validation after shared fetch failed: %v", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 2 {
+		t.Fatalf("jwks hits after cached key-2 validation = %d, want 2", hits)
+	}
+
+	// Cache TTL must be measured from the shared fetch timestamp.
+	clock.Advance(cfg.JWKSCacheTTL - time.Second)
+	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
+		t.Fatalf("validation just before refreshed TTL expiry failed: %v", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 2 {
+		t.Fatalf("jwks hits before refreshed TTL expiry = %d, want 2", hits)
+	}
+
+	clock.Advance(2 * time.Second)
+	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
+		t.Fatalf("validation after refreshed TTL expiry failed: %v", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 3 {
+		t.Fatalf("jwks hits after refreshed TTL expiry = %d, want 3", hits)
 	}
 }
