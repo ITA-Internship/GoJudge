@@ -32,6 +32,7 @@ packages:
           pkgname: middleware
   github.com/ITA-Internship/GoJudge/internal/core/user:
     interfaces:
+      UserRepository: {}
       Provisioner:
         configs:
           - dir: internal/core/auth

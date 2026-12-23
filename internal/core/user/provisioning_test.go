@@ -4,36 +4,9 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/stretchr/testify/mock"
 )
-
-type refreshCall struct {
-	id          string
-	email       *string
-	displayName *string
-}
-
-// fakeUserRepo returns a preset stored user and records what Provision asks it to do.
-type fakeUserRepo struct {
-	stored       User
-	provisionErr error
-	refreshErr   error
-
-	gotSubject   string
-	refreshCalls []refreshCall
-}
-
-func (f *fakeUserRepo) ProvisionUser(_ context.Context, subject string, _, _ *string) (User, error) {
-	f.gotSubject = subject
-	if f.provisionErr != nil {
-		return User{}, f.provisionErr
-	}
-	return f.stored, nil
-}
-
-func (f *fakeUserRepo) RefreshProfile(_ context.Context, id string, email, displayName *string) error {
-	f.refreshCalls = append(f.refreshCalls, refreshCall{id: id, email: email, displayName: displayName})
-	return f.refreshErr
-}
 
 func TestProvision_Refresh(t *testing.T) {
 	tests := []struct {
@@ -94,7 +67,16 @@ func TestProvision_Refresh(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			repo := &fakeUserRepo{stored: tc.stored}
+			// The mock fails the test on an unexpected call and, at cleanup, on a
+			// missing one.
+			repo := NewMockUserRepository(t)
+			repo.EXPECT().ProvisionUser(mock.Anything, tc.claims.Subject, tc.claims.Email, tc.claims.DisplayName).
+				Return(tc.stored, nil).Once()
+			if tc.wantRefresh {
+				// Both fields must carry real values, never a nil that could erase data.
+				repo.EXPECT().RefreshProfile(mock.Anything, tc.stored.ID, tc.wantEmail, tc.wantName).
+					Return(nil).Once()
+			}
 			p := NewUserProvisioner(repo)
 
 			got, err := p.Provision(context.Background(), tc.claims)
@@ -107,33 +89,16 @@ func TestProvision_Refresh(t *testing.T) {
 			}
 			assertStringPtr(t, got.Email, tc.wantEmail)
 			assertStringPtr(t, got.DisplayName, tc.wantName)
-
-			if repo.gotSubject != tc.claims.Subject {
-				t.Fatalf("repo subject = %q, want %q", repo.gotSubject, tc.claims.Subject)
-			}
-			wantCalls := 0
-			if tc.wantRefresh {
-				wantCalls = 1
-			}
-			if len(repo.refreshCalls) != wantCalls {
-				t.Fatalf("refresh calls = %d, want %d", len(repo.refreshCalls), wantCalls)
-			}
-			if tc.wantRefresh {
-				call := repo.refreshCalls[0]
-				if call.id != tc.stored.ID {
-					t.Fatalf("refresh id = %q, want %q", call.id, tc.stored.ID)
-				}
-				// Both fields must carry real values, never a nil that could erase data.
-				assertStringPtr(t, call.email, tc.wantEmail)
-				assertStringPtr(t, call.displayName, tc.wantName)
-			}
 		})
 	}
 }
 
 func TestProvision_ProvisionError(t *testing.T) {
 	dbErr := errors.New("connection refused")
-	repo := &fakeUserRepo{provisionErr: dbErr}
+	repo := NewMockUserRepository(t)
+	// No RefreshProfile expectation: calling it after a failure fails the test.
+	repo.EXPECT().ProvisionUser(mock.Anything, "s1", mock.Anything, mock.Anything).
+		Return(User{}, dbErr).Once()
 	p := NewUserProvisioner(repo)
 
 	got, err := p.Provision(context.Background(), IdentityClaims{Subject: "s1", Email: strPtr("a@x.com")})
@@ -143,17 +108,15 @@ func TestProvision_ProvisionError(t *testing.T) {
 	if got != (User{}) {
 		t.Fatalf("user = %+v, want zero value on error", got)
 	}
-	if len(repo.refreshCalls) != 0 {
-		t.Fatalf("refresh calls = %d, want 0 after provision failure", len(repo.refreshCalls))
-	}
 }
 
 func TestProvision_RefreshError(t *testing.T) {
 	dbErr := errors.New("connection reset")
-	repo := &fakeUserRepo{
-		stored:     User{ID: "u1", Email: strPtr("old@x.com"), Role: RoleLearner},
-		refreshErr: dbErr,
-	}
+	repo := NewMockUserRepository(t)
+	repo.EXPECT().ProvisionUser(mock.Anything, "s1", mock.Anything, mock.Anything).
+		Return(User{ID: "u1", Email: strPtr("old@x.com"), Role: RoleLearner}, nil).Once()
+	repo.EXPECT().RefreshProfile(mock.Anything, "u1", mock.Anything, mock.Anything).
+		Return(dbErr).Once()
 	p := NewUserProvisioner(repo)
 
 	got, err := p.Provision(context.Background(), IdentityClaims{Subject: "s1", Email: strPtr("new@x.com")})
