@@ -7,6 +7,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -22,15 +23,28 @@ type meResponse struct {
 	Role        string  `json:"role"`
 }
 
-// fetchMe calls GET /api/v1/me and expects a successful response. It never
-// touches t, so it is safe to use from any goroutine.
+// apiError is a refusal returned by the API.
+type apiError struct {
+	Status int
+	Code   string
+}
+
+func (e *apiError) Error() string {
+	return fmt.Sprintf("status %d, code %q", e.Status, e.Code)
+}
+
+// fetchMe calls GET /api/v1/me; an empty token sends no Authorization header.
+// A response other than 200 is returned as *apiError. It never touches t, so it
+// is safe to use from any goroutine.
 func fetchMe(ctx context.Context, baseURL, token string) (meResponse, error) {
 	var body meResponse
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+"/api/v1/me", nil)
 	if err != nil {
 		return body, err
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 
 	res, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -38,7 +52,14 @@ func fetchMe(ctx context.Context, baseURL, token string) (meResponse, error) {
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return body, fmt.Errorf("status = %d, want 200", res.StatusCode)
+		var envelope struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		// The status alone is already a useful failure, so a bad body is not fatal.
+		_ = json.NewDecoder(res.Body).Decode(&envelope)
+		return body, &apiError{Status: res.StatusCode, Code: envelope.Error.Code}
 	}
 	return body, json.NewDecoder(res.Body).Decode(&body)
 }
@@ -155,4 +176,99 @@ func TestMe_RoleComesFromDatabaseNotToken(t *testing.T) {
 	if second.Role != "administrator" {
 		t.Errorf("role after database change = %q, want administrator", second.Role)
 	}
+}
+
+// Every caller gets their own profile only.
+func TestMe_ReturnsOnlyCallersOwnProfile(t *testing.T) {
+	api := newTestAPI(t)
+	aliceToken := api.idp.token(t, "auth0|alice", map[string]any{"email": "alice@example.com"})
+	bobToken := api.idp.token(t, "auth0|bob", map[string]any{"email": "bob@example.com"})
+
+	alice := getMe(t, api.url, aliceToken)
+	bob := getMe(t, api.url, bobToken)
+	// Ask again once two users are stored: a lookup that ignores the caller
+	// would be invisible while the table has a single row.
+	aliceAgain := getMe(t, api.url, aliceToken)
+
+	if bob.ID == alice.ID {
+		t.Errorf("second caller got the first caller's profile: both have id %s", bob.ID)
+	}
+	if bob.Email == nil || *bob.Email != "bob@example.com" {
+		t.Errorf("second caller got a foreign or empty email: %s, want bob@example.com", valueOf(bob.Email))
+	}
+	if aliceAgain.ID != alice.ID {
+		t.Errorf("first caller got another profile after a second user appeared: id %s, was %s",
+			aliceAgain.ID, alice.ID)
+	}
+	if aliceAgain.Email == nil || *aliceAgain.Email != "alice@example.com" {
+		t.Errorf("first caller got a foreign or empty email after a second user appeared: %s, want alice@example.com",
+			valueOf(aliceAgain.Email))
+	}
+}
+
+// A new claim value is stored, and a missing claim never erases a stored one.
+func TestMe_ProfileFollowsTokenWithoutLosingData(t *testing.T) {
+	api := newTestAPI(t)
+	before := api.idp.token(t, "auth0|alice", map[string]any{"email": "old@example.com", "name": "Alice"})
+	changed := api.idp.token(t, "auth0|alice", map[string]any{"email": "new@example.com"}) // no name
+
+	getMe(t, api.url, before)
+	updated := getMe(t, api.url, changed)
+
+	// Read the table: the response alone would look right even if nothing was saved.
+	var email, name *string
+	err := api.pool.QueryRow(t.Context(),
+		"SELECT email, display_name FROM users WHERE id = $1", updated.ID).Scan(&email, &name)
+	if err != nil {
+		t.Fatalf("read stored profile: %v", err)
+	}
+
+	if got := valueOf(email); got != "new@example.com" {
+		t.Errorf("changed email was not saved: stored %s, want new@example.com", got)
+	}
+	if got := valueOf(name); got != "Alice" {
+		t.Errorf("token without name erased or changed the stored one: %s, want Alice", got)
+	}
+}
+
+// A request that fails authentication must not create a user.
+func TestMe_UnauthenticatedRequestsCreateNoUser(t *testing.T) {
+	api := newTestAPI(t)
+	// A second issuer has its own key. Posing as the real one, it produces tokens
+	// that are correct in everything but the signature.
+	forger := newFakeAuth0(t)
+	forger.issuer = api.idp.issuer
+
+	tests := []struct{ name, token string }{
+		{"no token", ""},
+		{"forged signature", forger.token(t, "auth0|mallory", nil)},
+	}
+	for _, tc := range tests {
+		_, err := fetchMe(t.Context(), api.url, tc.token)
+
+		var refusal *apiError
+		if !errors.As(err, &refusal) {
+			t.Errorf("%s: request was not refused, error = %v", tc.name, err)
+			continue
+		}
+		if refusal.Status != http.StatusUnauthorized || refusal.Code != "unauthorized" {
+			t.Errorf("%s: got %v, want status 401 with code unauthorized", tc.name, refusal)
+		}
+	}
+
+	var count int
+	if err := api.pool.QueryRow(t.Context(), "SELECT count(*) FROM users").Scan(&count); err != nil {
+		t.Fatalf("count users: %v", err)
+	}
+	if count != 0 {
+		t.Errorf("rejected requests created %d users, want 0", count)
+	}
+}
+
+// valueOf renders an optional field for failure messages.
+func valueOf(s *string) string {
+	if s == nil {
+		return "null"
+	}
+	return *s
 }
