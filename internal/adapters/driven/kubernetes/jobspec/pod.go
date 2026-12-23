@@ -19,6 +19,7 @@ func podSpec(c Config, s Submission) corev1.PodSpec {
 		SecurityContext: &corev1.PodSecurityContext{
 			RunAsNonRoot: new(true),
 			RunAsUser:    new(runnerUID),
+			RunAsGroup:   new(runnerUID),
 			SeccompProfile: &corev1.SeccompProfile{
 				Type: corev1.SeccompProfileTypeRuntimeDefault,
 			},

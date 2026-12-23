@@ -77,6 +77,9 @@ func TestPodSpec_Security(t *testing.T) {
 	if podSC.RunAsUser == nil || *podSC.RunAsUser == 0 {
 		t.Error("RunAsUser must be set to a non-root UID")
 	}
+	if podSC.RunAsGroup == nil || *podSC.RunAsGroup == 0 {
+		t.Error("RunAsGroup must be set to a non-root GID")
+	}
 	if podSC.SeccompProfile == nil || podSC.SeccompProfile.Type != corev1.SeccompProfileTypeRuntimeDefault {
 		t.Error("seccomp profile must be RuntimeDefault")
 	}
