@@ -214,3 +214,52 @@ func TestPublisher_PublishFailures(t *testing.T) {
 		t.Fatal("expected error from DeclareTopology on conflicting exchange type, got nil")
 	}
 }
+
+func TestPublisher_DoesNotRedeclareQueue(t *testing.T) {
+	amqpURL := getTestAMQPURL(t)
+
+	conn, err := amqp.Dial(amqpURL)
+	if err != nil {
+		t.Fatalf("dial rabbitmq: %v", err)
+	}
+	defer func() { _ = conn.Close() }()
+
+	ch, err := conn.Channel()
+	if err != nil {
+		t.Fatalf("open channel: %v", err)
+	}
+	defer func() { _ = ch.Close() }()
+
+	if _, err := ch.QueueDelete(DispatchQueueName, false, false, false); err != nil {
+		t.Fatalf("delete queue %s: %v", DispatchQueueName, err)
+	}
+	if err := ch.ExchangeDelete(DeadLetterExchange, false, false); err != nil {
+		t.Fatalf("delete exchange %s: %v", DeadLetterExchange, err)
+	}
+
+	// Start the publisher without calling DeclareTopology explicitly.
+	pub, err := NewSubmissionEventPublisher(amqpURL, watermill.NopLogger{})
+	if err != nil {
+		t.Fatalf("NewSubmissionEventPublisher failed without prior DeclareTopology: %v", err)
+	}
+	t.Cleanup(func() {
+		_ = pub.Close()
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := pub.Publish(ctx, submission.SubmissionDispatchEvent{
+		SubmissionID: uuid.New(),
+		ProblemID:    uuid.New(),
+		UserID:       uuid.New(),
+		SubmittedAt:  time.Now().UTC(),
+	}); err != nil {
+		t.Fatalf("Publish failed: %v", err)
+	}
+
+	_, err = ch.QueueDeclarePassive(DispatchQueueName, true, false, false, false, nil)
+	if err != nil {
+		t.Fatalf("expected queue %s to exist after NewSubmissionEventPublisher: %v", DispatchQueueName, err)
+	}
+}

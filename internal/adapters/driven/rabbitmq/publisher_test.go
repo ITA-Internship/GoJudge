@@ -19,9 +19,10 @@ func TestPublisher_PublishValidation(t *testing.T) {
 	validTime := time.Now().UTC()
 
 	tests := []struct {
-		name  string
-		ctx   context.Context
-		event submission.SubmissionDispatchEvent
+		name    string
+		ctx     context.Context
+		event   submission.SubmissionDispatchEvent
+		wantErr string
 	}{
 		{
 			name: "canceled context",
@@ -32,6 +33,7 @@ func TestPublisher_PublishValidation(t *testing.T) {
 				UserID:       validID,
 				SubmittedAt:  validTime,
 			},
+			wantErr: "publish aborted",
 		},
 		{
 			name: "missing submission_id",
@@ -41,6 +43,7 @@ func TestPublisher_PublishValidation(t *testing.T) {
 				UserID:      validID,
 				SubmittedAt: validTime,
 			},
+			wantErr: "submission_id, problem_id, and user_id are required",
 		},
 		{
 			name: "missing problem_id",
@@ -50,6 +53,7 @@ func TestPublisher_PublishValidation(t *testing.T) {
 				UserID:       validID,
 				SubmittedAt:  validTime,
 			},
+			wantErr: "submission_id, problem_id, and user_id are required",
 		},
 		{
 			name: "missing user_id",
@@ -59,6 +63,7 @@ func TestPublisher_PublishValidation(t *testing.T) {
 				ProblemID:    validID,
 				SubmittedAt:  validTime,
 			},
+			wantErr: "submission_id, problem_id, and user_id are required",
 		},
 		{
 			name: "missing submitted_at",
@@ -68,11 +73,13 @@ func TestPublisher_PublishValidation(t *testing.T) {
 				ProblemID:    validID,
 				UserID:       validID,
 			},
+			wantErr: "submitted_at is required",
 		},
 		{
-			name:  "all ids nil",
-			ctx:   context.Background(),
-			event: submission.SubmissionDispatchEvent{},
+			name:    "all ids nil",
+			ctx:     context.Background(),
+			event:   submission.SubmissionDispatchEvent{},
+			wantErr: "submission_id, problem_id, and user_id are required",
 		},
 	}
 
@@ -84,7 +91,10 @@ func TestPublisher_PublishValidation(t *testing.T) {
 
 			err := p.Publish(tc.ctx, tc.event)
 			if err == nil {
-				t.Fatalf("expected error for %q, got nil", tc.name)
+				t.Fatalf("expected error containing %q for %q, got nil", tc.wantErr, tc.name)
+			}
+			if !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q for %q, got %q", tc.wantErr, tc.name, err.Error())
 			}
 		})
 	}
@@ -92,6 +102,8 @@ func TestPublisher_PublishValidation(t *testing.T) {
 
 func TestPublisher_Uninitialized(t *testing.T) {
 	t.Parallel()
+
+	const wantErr = "publisher is not initialized"
 
 	validEvent := submission.SubmissionDispatchEvent{
 		SubmissionID: uuid.New(),
@@ -101,16 +113,16 @@ func TestPublisher_Uninitialized(t *testing.T) {
 	}
 
 	var nilPub *SubmissionEventPublisher
-	if err := nilPub.Publish(context.Background(), validEvent); err == nil {
-		t.Fatal("expected error calling Publish on nil publisher, got nil")
+	if err := nilPub.Publish(context.Background(), validEvent); err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("expected error containing %q calling Publish on nil publisher, got %v", wantErr, err)
 	}
 	if err := nilPub.Close(); err != nil {
 		t.Fatalf("expected nil error closing nil publisher, got %v", err)
 	}
 
 	zeroPub := &SubmissionEventPublisher{}
-	if err := zeroPub.Publish(context.Background(), validEvent); err == nil {
-		t.Fatal("expected error calling Publish on zero-value publisher, got nil")
+	if err := zeroPub.Publish(context.Background(), validEvent); err == nil || !strings.Contains(err.Error(), wantErr) {
+		t.Fatalf("expected error containing %q calling Publish on zero-value publisher, got %v", wantErr, err)
 	}
 	if err := zeroPub.Close(); err != nil {
 		t.Fatalf("expected nil error closing zero-value publisher, got %v", err)

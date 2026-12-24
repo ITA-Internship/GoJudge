@@ -7,6 +7,6 @@ import (
 )
 
 type SubmissionEventPublisher interface {
-	Publish(ctx context.Context, msg submission.SubmissionDispatchEvent) error
+	Publish(ctx context.Context, event submission.SubmissionDispatchEvent) error
 	Close() error
 }

@@ -65,9 +65,6 @@ func NewSubmissionEventPublisher(amqpURL string, logger watermill.LoggerAdapter)
 }
 
 func (p *SubmissionEventPublisher) Publish(ctx context.Context, event submission.SubmissionDispatchEvent) error {
-	if p == nil || p.pub == nil {
-		return fmt.Errorf("publisher is not initialized")
-	}
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("publish aborted: %w", err)
 	}
@@ -81,6 +78,9 @@ func (p *SubmissionEventPublisher) Publish(ctx context.Context, event submission
 		return fmt.Errorf("invalid dispatch event: submitted_at is required")
 	}
 
+	if p == nil || p.pub == nil {
+		return fmt.Errorf("publisher is not initialized")
+	}
 	payload := submissionDispatchPayload{
 		SchemaVersion: SchemaVersion,
 		SubmissionID:  event.SubmissionID.String(),
