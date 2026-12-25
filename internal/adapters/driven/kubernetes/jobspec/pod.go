@@ -1,6 +1,10 @@
 package jobspec
 
-import corev1 "k8s.io/api/core/v1"
+import (
+	corev1 "k8s.io/api/core/v1"
+
+	"github.com/ITA-Internship/GoJudge/internal/domain/problem"
+)
 
 // runnerUID is the non-root user of the runner process.
 // It has to be agreed with the runner image (INF-12b).
@@ -9,10 +13,10 @@ const runnerUID int64 = 65532
 // runtimeClass selects the gVisor handler with network=none
 const runtimeClass = "gvisor-nonet"
 
-func podSpec(c Config, limits ProblemLimits) corev1.PodSpec {
+func podSpec(c Config, limits problem.Limits) corev1.PodSpec {
 	resources := corev1.ResourceList{
 		corev1.ResourceCPU:    c.CPULimit,
-		corev1.ResourceMemory: limits.Memory,
+		corev1.ResourceMemory: memoryQuantity(limits),
 	}
 
 	return corev1.PodSpec{

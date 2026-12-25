@@ -7,6 +7,13 @@ import (
 
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/ITA-Internship/GoJudge/internal/domain/problem"
+)
+
+var (
+	ErrInvalidSubmission = errors.New("invalid submission")
+	ErrInvalidLimits     = errors.New("invalid problem limits")
 )
 
 type Config struct {
@@ -18,11 +25,6 @@ type Config struct {
 	TmpSizeLimit     resource.Quantity
 	StartupBudget    time.Duration // Pod startup and compilation, added to the problem time limit
 	TTLAfterFinished time.Duration
-}
-
-type ProblemLimits struct {
-	Time   time.Duration
-	Memory resource.Quantity
 }
 
 func (c Config) Validate() error {
@@ -44,14 +46,14 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func (l ProblemLimits) validate(c Config) error {
+func validateLimits(l problem.Limits, c Config) error {
 	err := errors.Join(
 		durationWithin("time limit", l.Time, c.MaxTimeLimit),
-		quantityWithin("memory limit", l.Memory, c.MaxMemoryLimit),
+		quantityWithin("memory limit", memoryQuantity(l), c.MaxMemoryLimit),
 	)
 
 	if err != nil {
-		return fmt.Errorf("invalid problem limits: %w", err)
+		return fmt.Errorf("%w: %w", ErrInvalidLimits, err)
 	}
 
 	return nil
@@ -111,4 +113,8 @@ func quantityWithin(name string, val resource.Quantity, limit resource.Quantity)
 	}
 
 	return nil
+}
+
+func memoryQuantity(l problem.Limits) resource.Quantity {
+	return *resource.NewQuantity(l.MemoryBytes, resource.BinarySI)
 }

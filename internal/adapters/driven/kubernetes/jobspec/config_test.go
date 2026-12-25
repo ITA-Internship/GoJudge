@@ -1,12 +1,16 @@
 package jobspec
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/resource"
+
+	"github.com/ITA-Internship/GoJudge/internal/domain/problem"
+	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
 )
 
 func validConfig() Config {
@@ -24,10 +28,15 @@ func validConfig() Config {
 
 var testSubmissionID = uuid.MustParse("d916c178-d2d9-4f44-96c3-44b5d33a9cfb")
 
-func validLimits() ProblemLimits {
-	return ProblemLimits{
-		Time:   2 * time.Second,
-		Memory: resource.MustParse("256Mi"),
+var testSubmission = submission.Submission{
+	ID:        testSubmissionID,
+	ProblemID: uuid.MustParse("5f1c2b7e-3a4d-4e8f-9b0c-1d2e3f4a5b6c"),
+}
+
+func validLimits() problem.Limits {
+	return problem.Limits{
+		Time:        2 * time.Second,
+		MemoryBytes: 256 << 20,
 	}
 }
 
@@ -86,46 +95,46 @@ func TestConfigValidate_ReportsEveryField(t *testing.T) {
 	}
 }
 
-func TestProblemLimitsValidate_Valid(t *testing.T) {
+func TestLimitsValidate_Valid(t *testing.T) {
 	tests := []struct {
 		name   string
-		modify func(*ProblemLimits)
+		modify func(*problem.Limits)
 	}{
-		{"below the maximums", func(*ProblemLimits) {}},
-		{"time limit equal to the maximum", func(l *ProblemLimits) { l.Time = 5 * time.Second }},
-		{"memory limit equal to the maximum", func(l *ProblemLimits) { l.Memory = resource.MustParse("512Mi") }},
+		{"below the maximums", func(*problem.Limits) {}},
+		{"time limit equal to the maximum", func(l *problem.Limits) { l.Time = 5 * time.Second }},
+		{"memory limit equal to the maximum", func(l *problem.Limits) { l.MemoryBytes = 512 << 20 }},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			l := validLimits()
 			tc.modify(&l)
-			if err := l.validate(validConfig()); err != nil {
+			if err := validateLimits(l, validConfig()); err != nil {
 				t.Fatalf("validate: %v", err)
 			}
 		})
 	}
 }
 
-func TestProblemLimitsValidate_Invalid(t *testing.T) {
+func TestLimitsValidate_Invalid(t *testing.T) {
 	tests := []struct {
 		name    string
-		modify  func(*ProblemLimits)
+		modify  func(*problem.Limits)
 		wantErr string
 	}{
-		{"no time limit", func(l *ProblemLimits) { l.Time = 0 }, "time limit must be greater than zero"},
-		{"time limit above the maximum", func(l *ProblemLimits) { l.Time = 6 * time.Second }, "time limit (6s) must not exceed 5s"},
-		{"no memory limit", func(l *ProblemLimits) { l.Memory = resource.Quantity{} }, "memory limit must be greater than zero"},
-		{"memory limit above the maximum", func(l *ProblemLimits) { l.Memory = resource.MustParse("1Gi") }, "memory limit (1Gi) must not exceed 512Mi"},
+		{"no time limit", func(l *problem.Limits) { l.Time = 0 }, "time limit must be greater than zero"},
+		{"time limit above the maximum", func(l *problem.Limits) { l.Time = 6 * time.Second }, "time limit (6s) must not exceed 5s"},
+		{"no memory limit", func(l *problem.Limits) { l.MemoryBytes = 0 }, "memory limit must be greater than zero"},
+		{"memory limit above the maximum", func(l *problem.Limits) { l.MemoryBytes = 1 << 30 }, "memory limit (1Gi) must not exceed 512Mi"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			l := validLimits()
 			tc.modify(&l)
-			err := l.validate(validConfig())
-			if err == nil {
-				t.Fatal("validate: expected an error")
+			err := validateLimits(l, validConfig())
+			if !errors.Is(err, ErrInvalidLimits) {
+				t.Fatalf("error = %v, want %v", err, ErrInvalidLimits)
 			}
 			if !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %q, want it to contain %q", err, tc.wantErr)

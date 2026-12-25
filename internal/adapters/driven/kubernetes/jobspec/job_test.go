@@ -1,11 +1,15 @@
 package jobspec
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/ITA-Internship/GoJudge/internal/domain/problem"
+	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
 )
 
 func newTestBuilder(t *testing.T, c Config) *Builder {
@@ -28,7 +32,7 @@ func TestNewBuilder_InvalidConfig(t *testing.T) {
 }
 
 func TestBuildJob(t *testing.T) {
-	job, err := newTestBuilder(t, validConfig()).BuildJob(testSubmissionID, validLimits())
+	job, err := newTestBuilder(t, validConfig()).BuildJob(testSubmission, validLimits())
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
@@ -38,6 +42,12 @@ func TestBuildJob(t *testing.T) {
 	}
 	if got, want := job.Namespace, "judge"; got != want {
 		t.Errorf("Namespace = %q, want %q", got, want)
+	}
+	if got, want := job.Labels["submission-id"], testSubmissionID.String(); got != want {
+		t.Errorf("Job label submission-id = %q, want %q", got, want)
+	}
+	if got, want := job.Spec.Template.Labels["submission-id"], testSubmissionID.String(); got != want {
+		t.Errorf("Pod label submission-id = %q, want %q", got, want)
 	}
 	if job.Spec.BackoffLimit == nil || *job.Spec.BackoffLimit != 0 {
 		t.Errorf("BackoffLimit = %v, want 0", job.Spec.BackoffLimit)
@@ -56,7 +66,7 @@ func TestBuildJob_RoundsDurationsUp(t *testing.T) {
 	l := validLimits()
 	l.Time = 1500 * time.Millisecond
 
-	job, err := newTestBuilder(t, c).BuildJob(testSubmissionID, l)
+	job, err := newTestBuilder(t, c).BuildJob(testSubmission, l)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
@@ -76,11 +86,11 @@ func TestBuildJob_DeadlineFollowsTimeLimit(t *testing.T) {
 
 	b := newTestBuilder(t, validConfig())
 
-	fastJob, err := b.BuildJob(testSubmissionID, fast)
+	fastJob, err := b.BuildJob(testSubmission, fast)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
-	slowJob, err := b.BuildJob(testSubmissionID, slow)
+	slowJob, err := b.BuildJob(testSubmission, slow)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
@@ -95,20 +105,21 @@ func TestBuildJob_DeadlineFollowsTimeLimit(t *testing.T) {
 
 func TestBuildJob_InvalidInput(t *testing.T) {
 	tests := []struct {
-		name         string
-		submissionID uuid.UUID
-		limits       ProblemLimits
+		name    string
+		sub     submission.Submission
+		limits  problem.Limits
+		wantErr error
 	}{
-		{"no submission ID", uuid.Nil, validLimits()},
-		{"invalid limits", testSubmissionID, ProblemLimits{}},
+		{"no submission ID", submission.Submission{}, validLimits(), ErrInvalidSubmission},
+		{"invalid limits", testSubmission, problem.Limits{}, ErrInvalidLimits},
 	}
 
 	b := newTestBuilder(t, validConfig())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			job, err := b.BuildJob(tc.submissionID, tc.limits)
-			if err == nil {
-				t.Fatal("BuildJob: expected an error")
+			job, err := b.BuildJob(tc.sub, tc.limits)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
 			}
 			if job != nil {
 				t.Fatalf("BuildJob returned a Job with an error: %+v", job)
