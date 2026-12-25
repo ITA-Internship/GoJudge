@@ -172,7 +172,7 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 Run the same check as CI from the repository root. It needs only Docker:
 
 ```bash
-docker run --rm -v "$PWD:/spec:ro" redocly/cli:2.99.0@sha256:6f343e8c70bb5a1419abe420ab89f83d644acfbadd9a87ac90fb0699f5ec121b lint
+docker run --rm -v "${PWD}:/spec:ro" -w /spec redocly/cli:2.99.0@sha256:6f343e8c70bb5a1419abe420ab89f83d644acfbadd9a87ac90fb0699f5ec121b lint
 ```
 
 In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before the command.
