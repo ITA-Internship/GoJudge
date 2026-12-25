@@ -162,9 +162,22 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
 | Unit tests | `go test -race -cover ./...`, frontend `npm run test:coverage`, SonarQube scan |
 | Frontend build | `npm ci`, `npm run lint`, `npm test` and `npm run build` in `web/` |
+| OpenAPI contract | Redocly CLI `lint` of [`api/openapi.yaml`](api/openapi.yaml) with [`redocly.yaml`](redocly.yaml) |
 | Dependency checks | `go mod verify`, `go mod tidy` diff |
 | Known vulnerabilities | `govulncheck` |
 | Container image (`api`, `orchestrator`) | `docker build` and Trivy image scan |
+
+#### Validate the OpenAPI contract locally
+
+Run the same check as CI from the repository root. It needs only Docker:
+
+```bash
+docker run --rm -v "$PWD:/spec:ro" redocly/cli:2.99.0@sha256:6f343e8c70bb5a1419abe420ab89f83d644acfbadd9a87ac90fb0699f5ec121b lint
+```
+
+In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before the command.
+
+The command fails on malformed YAML, an invalid OpenAPI structure or an unresolved `$ref`, and prints the file, the line and the rule. Warnings do not fail it. Rules are set in [`redocly.yaml`](redocly.yaml). The Redocly CLI version is pinned by tag and digest here and in [`ci.yml`](.github/workflows/ci.yml): change both together.
 
 ## Documentation
 

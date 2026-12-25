@@ -121,4 +121,16 @@ jobs:
         run: sqlc vet
       - name: Verify up to date
         run: sqlc diff
-      
+
+  openapi:
+    name: OpenAPI contract
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Same image and rules as the local command in README.md. Problems are
+      # shown as annotations on the changed lines.
+      - name: Validate api/openapi.yaml
+        run: >-
+          docker run --rm -v "$PWD:/spec:ro"
+          redocly/cli:2.99.0@sha256:6f343e8c70bb5a1419abe420ab89f83d644acfbadd9a87ac90fb0699f5ec121b
+          lint --format=github-actions
