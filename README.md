@@ -133,6 +133,7 @@ cd web
 npm ci # install the exact versions from package-lock.json
 npm run build # type-check and build into web/dist/
 npm run dev # optional: start the server
+npm run dev:fixtures # optional: start the server with catalogue fixtures, no API needed
 ```
 
 ## Development Workflow
