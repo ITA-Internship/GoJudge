@@ -39,16 +39,18 @@ func RequireRole(logger *slog.Logger, roles ...user.Role) func(http.Handler) htt
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			u, ok := auth.UserFromContext(r.Context())
+			ctx := r.Context()
+
+			u, ok := auth.UserFromContext(ctx)
 			if !ok {
 				// Authenticate rejects such requests itself, so reaching this point
 				// means Authenticate is missing in front of RequireRole.
-				logDenied(r.Context(), logger, slog.LevelError, ReasonNoAuthenticatedUser)
+				logDenied(ctx, logger, slog.LevelError, ReasonNoAuthenticatedUser)
 				httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired)
 				return
 			}
 			if !slices.Contains(allowed, u.Role) {
-				logDenied(r.Context(), logger, slog.LevelWarn, ReasonRoleNotAllowed, userIDAttrs(u.ID)...)
+				logDenied(ctx, logger, slog.LevelWarn, ReasonRoleNotAllowed, userIDAttrs(u.ID)...)
 				httperr.Write(w, http.StatusForbidden, httperr.CodeForbidden, httperr.MessageForbidden)
 				return
 			}
