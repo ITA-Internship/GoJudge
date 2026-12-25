@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -865,7 +864,7 @@ func TestJWKSProvider_CancelledWaiterDoesNotCancelSharedFetch(t *testing.T) {
 
 	select {
 	case errA := <-errACh:
-		if !errors.Is(errA, auth.ErrJWKSUnavailable) || !strings.Contains(errA.Error(), context.Canceled.Error()) {
+		if !errors.Is(errA, auth.ErrJWKSUnavailable) || !errors.Is(errA, context.Canceled) {
 			close(releaseFetch)
 			t.Fatalf("cancelled caller err = %v, want ErrJWKSUnavailable wrapping context.Canceled", errA)
 		}
