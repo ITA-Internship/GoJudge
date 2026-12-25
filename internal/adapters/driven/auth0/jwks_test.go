@@ -56,7 +56,6 @@ type fakeOIDCServer struct {
 	mu          sync.RWMutex
 	keys        []jwksKeyEntry
 	failJWKS    bool
-	jwksDelay   time.Duration
 	jwksGate    func(context.Context) error
 	jwksHits    atomic.Int32
 	discHits    atomic.Int32
@@ -111,21 +110,11 @@ func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			if req.URL.Path == "/.well-known/jwks.json" {
 				f.mu.RLock()
-				delay := f.jwksDelay
 				gate := f.jwksGate
 				f.mu.RUnlock()
 				if gate != nil {
 					if err := gate(req.Context()); err != nil {
 						return nil, err
-					}
-				}
-				if delay > 0 {
-					timer := time.NewTimer(delay)
-					select {
-					case <-timer.C:
-					case <-req.Context().Done():
-						timer.Stop()
-						return nil, req.Context().Err()
 					}
 				}
 			}
@@ -163,12 +152,6 @@ func (f *fakeOIDCServer) setFailJWKS(fail bool) {
 
 func (f *fakeOIDCServer) setTransientFailures(n int32) {
 	f.remaining50.Store(n)
-}
-
-func (f *fakeOIDCServer) setDelay(d time.Duration) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.jwksDelay = d
 }
 
 func (f *fakeOIDCServer) setJWKSGate(gate func(context.Context) error) {
@@ -379,7 +362,10 @@ func TestJWKSProvider_RetriesTransientFailures(t *testing.T) {
 func TestJWKSProvider_FetchTimeout(t *testing.T) {
 	key1 := generateTestKey(t)
 	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
-	oidc.setDelay(200 * time.Millisecond)
+	oidc.setJWKSGate(func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
 
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	cfg.JWKSFetchTimeout = 30 * time.Millisecond
@@ -394,8 +380,8 @@ func TestJWKSProvider_FetchTimeout(t *testing.T) {
 	}
 
 	_, err = provider.KeyFunc(context.Background())
-	if !errors.Is(err, auth.ErrJWKSUnavailable) {
-		t.Fatalf("err = %v, want ErrJWKSUnavailable on slow JWKS endpoint", err)
+	if !errors.Is(err, auth.ErrJWKSUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want ErrJWKSUnavailable wrapping context.DeadlineExceeded", err)
 	}
 }
 
