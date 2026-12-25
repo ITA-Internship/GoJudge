@@ -38,7 +38,7 @@
 - **Enums:** `TEXT NOT NULL` with explicit `CHECK (...)` constraints instead of native PostgreSQL `ENUM` types. Trade-offs (review of PR #73):
 
   | | `TEXT` + `CHECK` (chosen) | Native `ENUM` (`CREATE TYPE ... AS ENUM`) | `DOMAIN` over `TEXT` |
-    |---|---|---|---|
+      |---|---|---|---|
   | Add a value | Replace the constraint in one migration; the value can be used at once. | `ALTER TYPE ... ADD VALUE`; the new value cannot be used in the same transaction, so goose needs two migrations (or a no-transaction migration) to add a value and use it. | Replace the domain constraint; same as `CHECK`. |
   | Remove or rename a value | Update the rows, then replace the constraint. | No `DROP VALUE`: create a new type, convert the column, drop the old type. | Same as `CHECK`. |
   | Go side (`pgx` + `sqlc`) | Plain `string`; typed Go constants are defined in code (or with an `sqlc` override). | `sqlc` generates a Go type with constants. **Pro.** | Plain `string`. |
@@ -189,28 +189,28 @@ For review only. The `pressly/goose` migration itself is the `INF-05` deliverabl
 
 ```sql
 CREATE TABLE roles (
-    name        TEXT        PRIMARY KEY,
-    description TEXT,
-    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT roles_name_chk CHECK (name IN ('learner', 'administrator'))
+                     name        TEXT        PRIMARY KEY,
+                     description TEXT,
+                     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                     CONSTRAINT roles_name_chk CHECK (name IN ('learner', 'administrator'))
 );
 
 INSERT INTO roles (name, description) VALUES
-    ('learner',       'Default role for every new user'),
-    ('administrator', 'Problem and test administration');
+                                        ('learner',       'Default role for every new user'),
+                                        ('administrator', 'Problem and test administration');
 
 CREATE TABLE users (
-    id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    auth_subject TEXT        NOT NULL,
-    email        TEXT,
-    display_name TEXT,
-    role         TEXT        NOT NULL DEFAULT 'learner' REFERENCES roles (name),
-    created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
-    CONSTRAINT users_auth_subject_key   UNIQUE (auth_subject),
-    CONSTRAINT users_auth_subject_len   CHECK (char_length(auth_subject) BETWEEN 1 AND 255),
-    CONSTRAINT users_email_len          CHECK (email IS NULL OR char_length(email) BETWEEN 1 AND 320),
-    CONSTRAINT users_display_name_len   CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 1 AND 100)
+                     id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+                     auth_subject TEXT        NOT NULL,
+                     email        TEXT,
+                     display_name TEXT,
+                     role         TEXT        NOT NULL DEFAULT 'learner' REFERENCES roles (name),
+                     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                     updated_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+                     CONSTRAINT users_auth_subject_key   UNIQUE (auth_subject),
+                     CONSTRAINT users_auth_subject_len   CHECK (char_length(auth_subject) BETWEEN 1 AND 255),
+                     CONSTRAINT users_email_len          CHECK (email IS NULL OR char_length(email) BETWEEN 1 AND 320),
+                     CONSTRAINT users_display_name_len   CHECK (display_name IS NULL OR char_length(display_name) BETWEEN 1 AND 100)
 );
 ```
 
@@ -250,7 +250,7 @@ Catalogue fields only: exactly what `F02-01` needs to store problems and return 
 | `created_at` | `TIMESTAMPTZ` | NO | `now()` | — |
 | `updated_at` | `TIMESTAMPTZ` | NO | `now()` | Set by the application on every `UPDATE` (section 2), e.g. when `F09` publishes or unpublishes a problem. |
 
-**Index:** `problems_status_idx ON problems (status)` (D-9).
+**Index:** `problems_catalogue_idx ON problems (difficulty, title, id) WHERE status = 'published'` (D-9; `SPEC-F02` IDX-01). No other index besides the primary key.
 
 No seed rows: problems are created by `F09` (problem administration). Integration tests for `F02-01` insert their own fixtures.
 
@@ -262,7 +262,7 @@ No seed rows: problems are created by `F09` (problem administration). Integratio
 | D-6 | `title`: not blank, at most 120 characters, not unique; both checks in one constraint `problems_title_chk`. | `C04-OQ-01`, `SPEC-F02` OQ-06 (owners: Pair C, Pair D) | 120 is the proposed default of both documents. "Not blank" enforces `CON-04` "Yes, non-empty"; which characters count as blank is defined once in 5.8.6 and is the same in the database and in the API. One constraint gives one error name; the API validates first and reports which rule failed (5.8.6). | Two constraints (`not_blank`, `len`): more precise database errors, but the API never relies on them. Check only in the API: rejected, other writers (`F09`, scripts) would bypass it. |
 | D-7 | `difficulty` is `INTEGER`; the database checks only the range `800…3500` (`problems_difficulty_range`). The step of `100` is a business rule checked by the API (`F09`). | `C04-OQ-02`, `SPEC-F02` OQ-05 (owner: Mentor) | `CON-04` §3.2 proposes an integer rating, so that the catalogue can sort and filter by range (`F11`). The range protects data integrity (no negative or absurd values from any writer); the step is product policy and can change without a migration (review of PR #73). | Step check in the database (`difficulty % 100 = 0`): rejected, a second business rule in the database makes error handling harder for one constraint name. `TEXT` labels (`easy`/`medium`/`hard`): rejected by `CON-04` §3.2 (no numeric sort or range filter). |
 | D-8 | `status` is `TEXT` with `CHECK (status IN ('draft', 'published'))`, default `'draft'`. | `CON-04` P-05 column form | Section 2 enum convention (trade-offs against native `ENUM` and `DOMAIN` are in section 2). Default `'draft'` means that a newly created problem is never shown by accident (`SPEC-F02` FR-02). Unpublishing changes the status and never deletes the row (`CON-04` P-10). | Native `ENUM problem_status`: rejected, see section 2 (adding a value such as `archived` needs a two-step migration). `BOOLEAN is_published`: rejected, a third state would need a type change. |
-| D-9 | Index `problems_status_idx ON problems (status)` in the first migration. | — | The access pattern is already known: P-1 filters by `status` on every catalogue request, and `F09` will list drafts by the same column. Creating the index on an empty table costs nothing (review of PR #73). On a small table PostgreSQL may still choose a sequential scan; the index is used as soon as filtering by status pays off. | Partial index `WHERE status = 'published'`: smaller, but serves only P-1, not the `F09` draft list. No index until measured: rejected, the filter is certain, not speculative. |
+| D-9 | Partial index `problems_catalogue_idx ON problems (difficulty, title, id) WHERE status = 'published'` in the first migrations; no other secondary index. | `SPEC-F02` IDX-01 | The access pattern is known and is the same on every catalogue request: published rows only, in the `SPEC-F02` FR-08 order, read in keyset pages (P-1). This one index gives the filter, the order and the keyset start point, so PostgreSQL reads one page without a sort step; all three selected columns are in the index (review of PR #73: an index for a known pattern belongs in the first migration). | Index on `(status)` (the previous D-9): replaced, it filters but does not give the order, so every page would need a sort. Index on `(id) INCLUDE (title, difficulty) WHERE status = 'published'`: rejected, `id` order is not the catalogue order, and IDX-01 already covers the same columns. An index for the `F09` draft list is added with `F09`, when its query is known. |
 
 #### 5.8.3 Values still waiting for their owners
 
@@ -289,16 +289,18 @@ CREATE TABLE problems (
     CONSTRAINT problems_status_chk       CHECK (status IN ('draft', 'published'))
 );
 
-CREATE INDEX problems_status_idx ON problems (status);
+CREATE INDEX problems_catalogue_idx ON problems (difficulty, title, id)
+    WHERE status = 'published';
 ```
 
-#### 5.8.5 Data-access operation for `F02-01`
+#### 5.8.5 Data-access operations for `F02-01`
 
 | # | Operation | Behaviour | Source |
 |---|---|---|---|
-| P-1 | List published problems | `SELECT id, title, difficulty FROM problems WHERE status = 'published';`. Returns an empty result (not an error) when nothing is published. Never returns `status = 'draft'` rows. Order of rows is **not** defined by this contract (`SPEC-F02` OQ-03 blocks `F02-02`); callers and tests must not depend on it. Every database error is returned as an error. | `SPEC-F02` FR-01, FR-02, FR-07, FR-08, AC-01, AC-04 |
+| P-1 | List published problems, one page | **First page:** `SELECT id, title, difficulty FROM problems WHERE status = 'published' ORDER BY difficulty, title, id LIMIT $limit;`. **Next page** (keyset cursor = the last row of the previous page): the same query with `AND (difficulty, title, id) > ($after_difficulty, $after_title, $after_id)`. The order `difficulty, title, id` is fixed and total, because `id` is unique: no row is shown twice or skipped while paging. The caller asks for one row more than the page size to know whether a next page exists (`SPEC-F02` §7.1). Returns an empty result (not an error) when nothing is published or the cursor is past the last row. Never returns `status = 'draft'` rows. Every database error is returned as an error. Page size limits, page tokens and the title search (`F02-02`) belong to the API, not to this operation. | `SPEC-F02` FR-01, FR-02, FR-08, FR-09, §7.1, AC-01, AC-04, AC-09 |
+| P-2 | Create problem | `INSERT INTO problems (title, difficulty, status) VALUES ($1, $2, $3) RETURNING id, title, difficulty, status;`. `id`, `created_at` and `updated_at` come from the defaults. The caller validates the input first (5.8.6); a constraint error is reported as invalid input, never as a database outage. In Sprint 3 it is used to store problems for `F02-01` (issue #62 AC-01) and by integration-test fixtures. | Issue #62 AC-01; `CON-04` §3.2 |
 
-Creating, editing, publishing and unpublishing problems belong to `F09` and are not Sprint 3 operations.
+Editing, publishing and unpublishing problems, and the administration flow around P-2 (who may create, audit), belong to `F09` and are not Sprint 3 operations.
 
 #### 5.8.6 Title and difficulty rules for writers (API and database)
 
@@ -462,3 +464,4 @@ CREATE UNIQUE INDEX submissions_one_active_per_user_problem
 | 2026-12-04 | Review of PR #69: sections 3.1 and 3.2 now point to 5.2 and 5.3 (one definition per entity; the preliminary `roles` table with UUID `id` is withdrawn); `roles` exceptions added to section 2; profile claim rules added to 5.2 (a missing, empty or too-long claim keeps the stored value for both `email` and `display_name`); U-2 rewritten with `COALESCE`; reference DDL re-checked on PostgreSQL 17.11. | Pair D (Yulia) |
 | 2026-12-04 | Section 5.8 (step 2): `problems` catalogue fields proposed — decisions D-5…D-9, values waiting for owners (5.8.3), reference DDL, operation P-1 for `F02-01`. `C05-OQ-21` marked as having a proposed resolution. | Pair D (Yulia) |
 | 2026-12-08 | Review of PR #73: Unicode `White_Space` blank-title rule, same as Go `strings.TrimSpace` (5.8.6); title checks merged into `problems_title_chk`; difficulty step moved to the API, database keeps `problems_difficulty_range`; `problems_status_idx` added to the first migration (D-9); `TEXT` + `CHECK` vs native `ENUM` / `DOMAIN` trade-offs in section 2. Pair B agreement for step 1 recorded in 5.9. | Pair D (Yulia) |
+| 2026-12-13 | Aligned section 5.8 with `SPEC-F02` (merged in PR #72): P-1 now has the FR-08 order and keyset pages (FR-09); new operation P-2 "Create problem" (issue #62 AC-01); D-9 index replaced by `SPEC-F02` IDX-01 `problems_catalogue_idx`. | Pair D (Yulia) |
