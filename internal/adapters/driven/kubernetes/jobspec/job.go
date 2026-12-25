@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/google/uuid"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -11,35 +12,51 @@ import (
 
 const jobNamePrefix = "submission-"
 
-// BuildJob returns the Job that evaluates one submission
-func BuildJob(c Config, s Submission) (*batchv1.Job, error) {
+type Builder struct {
+	config Config
+}
+
+func NewBuilder(c Config) (*Builder, error) {
 	err := c.Validate()
 	if err != nil {
 		return nil, err
 	}
-	err = s.validate(c)
+
+	return &Builder{
+		config: c,
+	}, nil
+}
+
+// BuildJob returns the Job that evaluates one submission
+func (b *Builder) BuildJob(submissionID uuid.UUID, limits ProblemLimits) (*batchv1.Job, error) {
+	err := notNilUUID("submission ID", submissionID)
+	if err != nil {
+		return nil, err
+	}
+
+	err = limits.validate(b.config)
 	if err != nil {
 		return nil, err
 	}
 
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      jobName(s),
-			Namespace: c.Namespace,
+			Name:      jobName(submissionID),
+			Namespace: b.config.Namespace,
 		},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:            new(int32(0)), // retries are done by judge, not by Kubernetes
-			ActiveDeadlineSeconds:   new(int64(seconds(s.TimeLimit + c.StartupBudget))),
-			TTLSecondsAfterFinished: new(int32(seconds(c.TTLAfterFinished))),
+			ActiveDeadlineSeconds:   new(int64(seconds(limits.Time + b.config.StartupBudget))),
+			TTLSecondsAfterFinished: new(int32(seconds(b.config.TTLAfterFinished))),
 			Template: corev1.PodTemplateSpec{
-				Spec: podSpec(c, s),
+				Spec: podSpec(b.config, limits),
 			},
 		},
 	}, nil
 }
 
-func jobName(s Submission) string {
-	return jobNamePrefix + s.ID.String()
+func jobName(submissionID uuid.UUID) string {
+	return jobNamePrefix + submissionID.String()
 }
 
 func seconds(d time.Duration) float64 {

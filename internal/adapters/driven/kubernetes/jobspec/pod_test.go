@@ -9,8 +9,8 @@ import (
 
 func TestPodSpec(t *testing.T) {
 	c := validConfig()
-	s := validSubmission()
-	pod := podSpec(c, s)
+	l := validLimits()
+	pod := podSpec(c, l)
 
 	if pod.RuntimeClassName == nil || *pod.RuntimeClassName != "gvisor-nonet" {
 		t.Errorf("RuntimeClassName = %v, want %q", pod.RuntimeClassName, "gvisor-nonet")
@@ -27,8 +27,8 @@ func TestPodSpec(t *testing.T) {
 	res := pod.Containers[0].Resources
 
 	for name, list := range map[string]corev1.ResourceList{"limits": res.Limits, "requests": res.Requests} {
-		if got := list[corev1.ResourceMemory]; got.Cmp(s.MemoryLimit) != 0 {
-			t.Errorf("%s memory = %s, want %s", name, got.String(), s.MemoryLimit.String())
+		if got := list[corev1.ResourceMemory]; got.Cmp(l.Memory) != 0 {
+			t.Errorf("%s memory = %s, want %s", name, got.String(), l.Memory.String())
 		}
 		if got := list[corev1.ResourceCPU]; got.Cmp(c.CPULimit) != 0 {
 			t.Errorf("%s cpu = %s, want %s", name, got.String(), c.CPULimit.String())
@@ -60,7 +60,7 @@ func TestPodSpec(t *testing.T) {
 }
 
 func TestPodSpec_Security(t *testing.T) {
-	pod := podSpec(validConfig(), validSubmission())
+	pod := podSpec(validConfig(), validLimits())
 
 	if pod.AutomountServiceAccountToken == nil || *pod.AutomountServiceAccountToken {
 		t.Error("service account token must not be mounted")

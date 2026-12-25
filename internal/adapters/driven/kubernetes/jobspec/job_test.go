@@ -8,8 +8,27 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 )
 
+func newTestBuilder(t *testing.T, c Config) *Builder {
+	t.Helper()
+	b, err := NewBuilder(c)
+	if err != nil {
+		t.Fatalf("NewBuilder: %v", err)
+	}
+	return b
+}
+
+func TestNewBuilder_InvalidConfig(t *testing.T) {
+	b, err := NewBuilder(Config{})
+	if err == nil {
+		t.Fatal("NewBuilder: expected an error")
+	}
+	if b != nil {
+		t.Fatalf("NewBuilder returned a Builder with an error: %+v", b)
+	}
+}
+
 func TestBuildJob(t *testing.T) {
-	job, err := BuildJob(validConfig(), validSubmission())
+	job, err := newTestBuilder(t, validConfig()).BuildJob(testSubmissionID, validLimits())
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
@@ -34,10 +53,10 @@ func TestBuildJob(t *testing.T) {
 func TestBuildJob_RoundsDurationsUp(t *testing.T) {
 	c := validConfig()
 	c.TTLAfterFinished = 1500 * time.Millisecond
-	s := validSubmission()
-	s.TimeLimit = 1500 * time.Millisecond
+	l := validLimits()
+	l.Time = 1500 * time.Millisecond
 
-	job, err := BuildJob(c, s)
+	job, err := newTestBuilder(t, c).BuildJob(testSubmissionID, l)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
@@ -50,16 +69,18 @@ func TestBuildJob_RoundsDurationsUp(t *testing.T) {
 }
 
 func TestBuildJob_DeadlineFollowsTimeLimit(t *testing.T) {
-	fast := validSubmission()
-	fast.TimeLimit = time.Second
-	slow := validSubmission()
-	slow.TimeLimit = 5 * time.Second
+	fast := validLimits()
+	fast.Time = time.Second
+	slow := validLimits()
+	slow.Time = 5 * time.Second
 
-	fastJob, err := BuildJob(validConfig(), fast)
+	b := newTestBuilder(t, validConfig())
+
+	fastJob, err := b.BuildJob(testSubmissionID, fast)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
-	slowJob, err := BuildJob(validConfig(), slow)
+	slowJob, err := b.BuildJob(testSubmissionID, slow)
 	if err != nil {
 		t.Fatalf("BuildJob: %v", err)
 	}
@@ -74,17 +95,18 @@ func TestBuildJob_DeadlineFollowsTimeLimit(t *testing.T) {
 
 func TestBuildJob_InvalidInput(t *testing.T) {
 	tests := []struct {
-		name string
-		c    Config
-		s    Submission
+		name         string
+		submissionID uuid.UUID
+		limits       ProblemLimits
 	}{
-		{"invalid config", Config{}, validSubmission()},
-		{"invalid submission", validConfig(), Submission{}},
+		{"no submission ID", uuid.Nil, validLimits()},
+		{"invalid limits", testSubmissionID, ProblemLimits{}},
 	}
 
+	b := newTestBuilder(t, validConfig())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			job, err := BuildJob(tc.c, tc.s)
+			job, err := b.BuildJob(tc.submissionID, tc.limits)
 			if err == nil {
 				t.Fatal("BuildJob: expected an error")
 			}
@@ -96,21 +118,12 @@ func TestBuildJob_InvalidInput(t *testing.T) {
 }
 
 func TestJobName(t *testing.T) {
-	s := validSubmission()
-	retry := s
-	retry.TimeLimit = time.Second
-
-	if jobName(s) != jobName(retry) {
-		t.Error("JobName differs for the same submission")
+	other := uuid.MustParse("0b6f3c1e-7a52-4d0e-9f3a-2c8e5b1d4a70")
+	if jobName(testSubmissionID) == jobName(other) {
+		t.Error("jobName is the same for different submissions")
 	}
 
-	other := validSubmission()
-	other.ID = uuid.MustParse("0b6f3c1e-7a52-4d0e-9f3a-2c8e5b1d4a70")
-	if jobName(s) == jobName(other) {
-		t.Error("JobName is the same for different submissions")
-	}
-
-	if errs := validation.IsDNS1123Label(jobName(s)); len(errs) > 0 {
-		t.Errorf("JobName %q is not a valid DNS-1123 label: %v", jobName(s), errs)
+	if errs := validation.IsDNS1123Label(jobName(testSubmissionID)); len(errs) > 0 {
+		t.Errorf("jobName %q is not a valid DNS-1123 label: %v", jobName(testSubmissionID), errs)
 	}
 }

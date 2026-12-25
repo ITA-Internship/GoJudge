@@ -9,10 +9,10 @@ const runnerUID int64 = 65532
 // runtimeClass selects the gVisor handler with network=none
 const runtimeClass = "gvisor-nonet"
 
-func podSpec(c Config, s Submission) corev1.PodSpec {
+func podSpec(c Config, limits ProblemLimits) corev1.PodSpec {
 	resources := corev1.ResourceList{
 		corev1.ResourceCPU:    c.CPULimit,
-		corev1.ResourceMemory: s.MemoryLimit,
+		corev1.ResourceMemory: limits.Memory,
 	}
 
 	return corev1.PodSpec{

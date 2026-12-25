@@ -22,11 +22,12 @@ func validConfig() Config {
 	}
 }
 
-func validSubmission() Submission {
-	return Submission{
-		ID:          uuid.MustParse("d916c178-d2d9-4f44-96c3-44b5d33a9cfb"),
-		TimeLimit:   2 * time.Second,
-		MemoryLimit: resource.MustParse("256Mi"),
+var testSubmissionID = uuid.MustParse("d916c178-d2d9-4f44-96c3-44b5d33a9cfb")
+
+func validLimits() ProblemLimits {
+	return ProblemLimits{
+		Time:   2 * time.Second,
+		Memory: resource.MustParse("256Mi"),
 	}
 }
 
@@ -85,45 +86,44 @@ func TestConfigValidate_ReportsEveryField(t *testing.T) {
 	}
 }
 
-func TestSubmissionValidate_Valid(t *testing.T) {
+func TestProblemLimitsValidate_Valid(t *testing.T) {
 	tests := []struct {
 		name   string
-		modify func(*Submission)
+		modify func(*ProblemLimits)
 	}{
-		{"below the maximums", func(*Submission) {}},
-		{"time limit equal to the maximum", func(s *Submission) { s.TimeLimit = 5 * time.Second }},
-		{"memory limit equal to the maximum", func(s *Submission) { s.MemoryLimit = resource.MustParse("512Mi") }},
+		{"below the maximums", func(*ProblemLimits) {}},
+		{"time limit equal to the maximum", func(l *ProblemLimits) { l.Time = 5 * time.Second }},
+		{"memory limit equal to the maximum", func(l *ProblemLimits) { l.Memory = resource.MustParse("512Mi") }},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			s := validSubmission()
-			tc.modify(&s)
-			if err := s.validate(validConfig()); err != nil {
+			l := validLimits()
+			tc.modify(&l)
+			if err := l.validate(validConfig()); err != nil {
 				t.Fatalf("validate: %v", err)
 			}
 		})
 	}
 }
 
-func TestSubmissionValidate_Invalid(t *testing.T) {
+func TestProblemLimitsValidate_Invalid(t *testing.T) {
 	tests := []struct {
 		name    string
-		modify  func(*Submission)
+		modify  func(*ProblemLimits)
 		wantErr string
 	}{
-		{"no id", func(s *Submission) { s.ID = uuid.Nil }, "submission ID must not be empty"},
-		{"no time limit", func(s *Submission) { s.TimeLimit = 0 }, "time limit must be greater than zero"},
-		{"time limit above the maximum", func(s *Submission) { s.TimeLimit = 6 * time.Second }, "time limit (6s) must not exceed 5s"},
-		{"no memory limit", func(s *Submission) { s.MemoryLimit = resource.Quantity{} }, "memory limit must be greater than zero"},
-		{"memory limit above the maximum", func(s *Submission) { s.MemoryLimit = resource.MustParse("1Gi") }, "memory limit (1Gi) must not exceed 512Mi"},
+		{"no time limit", func(l *ProblemLimits) { l.Time = 0 }, "time limit must be greater than zero"},
+		{"time limit above the maximum", func(l *ProblemLimits) { l.Time = 6 * time.Second }, "time limit (6s) must not exceed 5s"},
+		{"no memory limit", func(l *ProblemLimits) { l.Memory = resource.Quantity{} }, "memory limit must be greater than zero"},
+		{"memory limit above the maximum", func(l *ProblemLimits) { l.Memory = resource.MustParse("1Gi") }, "memory limit (1Gi) must not exceed 512Mi"},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			s := validSubmission()
-			tc.modify(&s)
-			err := s.validate(validConfig())
+			l := validLimits()
+			tc.modify(&l)
+			err := l.validate(validConfig())
 			if err == nil {
 				t.Fatal("validate: expected an error")
 			}

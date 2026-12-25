@@ -16,14 +16,13 @@ type Config struct {
 	MaxMemoryLimit   resource.Quantity
 	CPULimit         resource.Quantity
 	TmpSizeLimit     resource.Quantity
-	StartupBudget    time.Duration // Pod startup and compilation, added to the submission time limit
+	StartupBudget    time.Duration // Pod startup and compilation, added to the problem time limit
 	TTLAfterFinished time.Duration
 }
 
-type Submission struct {
-	ID          uuid.UUID
-	TimeLimit   time.Duration
-	MemoryLimit resource.Quantity
+type ProblemLimits struct {
+	Time   time.Duration
+	Memory resource.Quantity
 }
 
 func (c Config) Validate() error {
@@ -45,15 +44,14 @@ func (c Config) Validate() error {
 	return nil
 }
 
-func (s Submission) validate(c Config) error {
+func (l ProblemLimits) validate(c Config) error {
 	err := errors.Join(
-		notNilUUID("submission ID", s.ID),
-		durationWithin("time limit", s.TimeLimit, c.MaxTimeLimit),
-		quantityWithin("memory limit", s.MemoryLimit, c.MaxMemoryLimit),
+		durationWithin("time limit", l.Time, c.MaxTimeLimit),
+		quantityWithin("memory limit", l.Memory, c.MaxMemoryLimit),
 	)
 
 	if err != nil {
-		return fmt.Errorf("invalid submission: %w", err)
+		return fmt.Errorf("invalid problem limits: %w", err)
 	}
 
 	return nil
