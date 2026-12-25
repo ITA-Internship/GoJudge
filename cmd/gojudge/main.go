@@ -12,6 +12,8 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
+	"github.com/ITA-Internship/GoJudge/internal/app"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
@@ -32,24 +34,34 @@ func main() {
 func run(ctx context.Context, lookup httpserver.LookupFunc, out io.Writer) error {
 	logger := observability.NewLogger(out, slog.LevelInfo)
 
-	cfg, err := httpserver.LoadConfig(lookup)
-	if err != nil {
-		return err
-	}
-	srv, err := httpserver.New(cfg, logger)
+	// Read all configuration first, so a bad environment fails before any
+	// connection is opened.
+	cfg, err := loadConfig(lookup)
 	if err != nil {
 		return err
 	}
 
-	// Future endpoints and dependency checks are registered here, before
-	// Serve, e.g.:
-	//   srv.Router().Get("/api/v1/me", meHandler)
-	//   srv.AddReadinessCheck("postgres", pool.Ping) // once INF-05 adds the pool
+	// Shared resources are created here; package app assembles the server from them.
+	pool, err := postgres.NewPool(ctx, cfg.Postgres)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
 
+	srv, err := app.NewServer(cfg.Server, cfg.Auth0, pool, logger)
+	if err != nil {
+		return err
+	}
+
+	return serve(ctx, srv, cfg.Server.Addr, logger)
+}
+
+// serve listens on addr and runs srv until ctx is cancelled or the server fails.
+func serve(ctx context.Context, srv *httpserver.Server, addr string, logger *slog.Logger) error {
 	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", cfg.Addr)
+	ln, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", cfg.Addr, err)
+		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
 
 	serveErr := make(chan error, 1)

@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stretchr/testify/mock"
+
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/httperr"
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 	"github.com/ITA-Internship/GoJudge/internal/core/user"
@@ -129,7 +131,9 @@ func TestRequireRole(t *testing.T) {
 func TestRequireRole_AfterAuthenticate(t *testing.T) {
 	var logBuf bytes.Buffer
 	logger := observability.NewLogger(&logBuf, slog.LevelDebug)
-	authenticator := &stubAuthenticator{user: user.User{ID: "learner-1", Role: user.RoleLearner}}
+	authenticator := NewMockAuthenticator(t)
+	authenticator.EXPECT().Authenticate(mock.Anything, "secret-token").
+		Return(user.User{ID: "learner-1", Role: user.RoleLearner}, nil).Once()
 	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("handler was called for a learner")
 	})

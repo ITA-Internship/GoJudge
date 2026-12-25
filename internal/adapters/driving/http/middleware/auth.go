@@ -30,22 +30,24 @@ const (
 func Authenticate(authenticator auth.Authenticator, logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			ctx := r.Context()
+
 			rawToken, reason, ok := extractBearerToken(r.Header.Get("Authorization"))
 			if !ok {
-				logAuthFailure(r.Context(), logger, reason)
+				logAuthFailure(ctx, logger, reason)
 				httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired)
 				return
 			}
 
-			u, err := authenticator.Authenticate(r.Context(), rawToken)
+			u, err := authenticator.Authenticate(ctx, rawToken)
 			if err != nil {
 				status, code, message, reason := classifyAuthError(err)
-				logAuthFailure(r.Context(), logger, reason)
+				logAuthFailure(ctx, logger, reason)
 				httperr.Write(w, status, code, message)
 				return
 			}
 
-			next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), u)))
+			next.ServeHTTP(w, r.WithContext(auth.WithUser(ctx, u)))
 		})
 	}
 }

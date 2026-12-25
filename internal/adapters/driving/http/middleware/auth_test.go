@@ -2,8 +2,7 @@ package middleware
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -11,27 +10,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/mock"
+
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/httperr"
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 	"github.com/ITA-Internship/GoJudge/internal/core/user"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
-
-type stubAuthenticator struct {
-	calls     int
-	lastToken string
-	user      user.User
-	err       error
-}
-
-func (s *stubAuthenticator) Authenticate(_ context.Context, rawToken string) (user.User, error) {
-	s.calls++
-	s.lastToken = rawToken
-	if s.err != nil {
-		return user.User{}, s.err
-	}
-	return s.user, nil
-}
 
 type decodedErrorEnvelope struct {
 	Error struct {
@@ -49,7 +34,8 @@ func TestAuthenticate_ValidBearerToken(t *testing.T) {
 		DisplayName: &name,
 		Role:        user.RoleLearner,
 	}
-	authenticator := &stubAuthenticator{user: wantUser}
+	authenticator := NewMockAuthenticator(t)
+	authenticator.EXPECT().Authenticate(mock.Anything, "fixture-access-token").Return(wantUser, nil).Once()
 
 	var logBuf bytes.Buffer
 	logger := observability.NewLogger(&logBuf, slog.LevelDebug)
@@ -74,9 +60,6 @@ func TestAuthenticate_ValidBearerToken(t *testing.T) {
 	}
 	if !hasUser || gotUser != wantUser {
 		t.Fatalf("context user = (%+v, %v), want (%+v, true)", gotUser, hasUser, wantUser)
-	}
-	if authenticator.calls != 1 || authenticator.lastToken != "fixture-access-token" {
-		t.Fatalf("authenticator calls=%d token=%q, want 1 and fixture-access-token", authenticator.calls, authenticator.lastToken)
 	}
 	assertNoSecretsInLogs(t, logBuf.String(), "fixture-access-token", "Bearer ", email)
 }
@@ -114,7 +97,7 @@ func TestAuthenticate_HeaderFailures(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			authenticator := &stubAuthenticator{}
+			authenticator := NewMockAuthenticator(t)
 			var logBuf bytes.Buffer
 			logger := observability.NewLogger(&logBuf, slog.LevelDebug)
 
@@ -137,12 +120,12 @@ func TestAuthenticate_HeaderFailures(t *testing.T) {
 			if rec.Code != http.StatusUnauthorized {
 				t.Fatalf("status = %d, want 401", rec.Code)
 			}
-			if nextCalled || authenticator.calls != 0 {
-				t.Fatalf("nextCalled=%v calls=%d, want false and 0", nextCalled, authenticator.calls)
+			if nextCalled {
+				t.Fatal("next handler must not be called on header failure")
 			}
 
 			var env decodedErrorEnvelope
-			if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
+			if err := json.UnmarshalRead(rec.Body, &env); err != nil {
 				t.Fatalf("decode error envelope: %v", err)
 			}
 			if env.Error.Code != httperr.CodeUnauthorized || env.Error.Message != "Authentication required." {
@@ -247,7 +230,9 @@ func TestAuthenticate_ErrorMapping(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			authenticator := &stubAuthenticator{err: tc.err}
+			rawTok := "opaque-bearer-token-value"
+			authenticator := NewMockAuthenticator(t)
+			authenticator.EXPECT().Authenticate(mock.Anything, rawTok).Return(user.User{}, tc.err).Once()
 			var logBuf bytes.Buffer
 			logger := observability.NewLogger(&logBuf, slog.LevelDebug)
 
@@ -259,7 +244,6 @@ func TestAuthenticate_ErrorMapping(t *testing.T) {
 
 			handler := observability.RequestID(Authenticate(authenticator, logger)(next))
 
-			rawTok := "opaque-bearer-token-value"
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 			req.Header.Set("Authorization", "Bearer "+rawTok)
 			rec := httptest.NewRecorder()
@@ -274,7 +258,7 @@ func TestAuthenticate_ErrorMapping(t *testing.T) {
 			}
 
 			var env decodedErrorEnvelope
-			if err := json.NewDecoder(rec.Body).Decode(&env); err != nil {
+			if err := json.UnmarshalRead(rec.Body, &env); err != nil {
 				t.Fatalf("decode error envelope: %v", err)
 			}
 			if env.Error.Code != tc.wantCode || env.Error.Message != tc.wantMessage {
@@ -291,7 +275,7 @@ func TestAuthenticate_ErrorMapping(t *testing.T) {
 }
 
 func TestAuthenticate_NilLoggerDoesNotPanic(t *testing.T) {
-	authenticator := &stubAuthenticator{}
+	authenticator := NewMockAuthenticator(t)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/me", nil)
 	rec := httptest.NewRecorder()
