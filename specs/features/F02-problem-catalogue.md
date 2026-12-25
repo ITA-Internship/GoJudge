@@ -8,11 +8,11 @@
 |-------|-------|
 | Feature ID | F02 |
 | Title | Problem catalogue |
-| Status | In Review |
+| Status | Approved |
 | Responsible pair | Pair C |
 | Reviewer pair | Pair A |
 | GitHub Issue | [#61](https://github.com/ITA-Internship/GoJudge/issues/61) |
-| Last updated | 2026-12-08 |
+| Last updated | 2026-12-21 |
 
 ---
 
@@ -471,15 +471,15 @@ None of these questions blocks approval of this specification. Each one blocks t
 | Role | Name or pair | Date | Outcome |
 |------|--------------|------|---------|
 | Author | Pair C | 2026-12-03 | Submitted |
-| Reviewer | Pair A | — | Pending |
+| Reviewer | Pair A (yanferens) | 2026-12-21 | Approved |
 
-Approval is not claimed. The status is **In Review**.
+The status is **Approved**. Review comments were resolved in PR #72. The open questions in section 11 do not block this approval; each one blocks only the item named in its "Blocks" column (OQ-01, OQ-04, OQ-05 and OQ-06 block F02-02).
 
 **Approval checklist:**
 
-- [ ] Acceptance criteria are unambiguous and numbered.
-- [ ] Every required contract is defined and agreed.
-- [ ] Every acceptance criterion has a verification entry.
-- [ ] Security considerations are documented.
-- [ ] No critical open questions remain.
-- [ ] Reviewer is from a different pair.
+- [x] Acceptance criteria are unambiguous and numbered.
+- [x] Every required contract is defined and agreed.
+- [x] Every acceptance criterion has a verification entry.
+- [x] Security considerations are documented.
+- [x] No critical open questions remain.
+- [x] Reviewer is from a different pair.

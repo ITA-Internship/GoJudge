@@ -8,7 +8,7 @@
 | Reviewer pair | A pair other than Pair C, named on the pull request |
 | Dependent pairs | Pair A (S3-03 F04-01, starter template), Pair D (S3-05 CON-05 Sprint 3 slice), Pair B (CON-02) |
 | GitHub Issue | [#31](https://github.com/ITA-Internship/GoJudge/issues/31) (draft), [#55](https://github.com/ITA-Internship/GoJudge/issues/55) (S3-01) |
-| Blocking decision | DEC-09 (MA-14): **Approved** (mentor decision confirmed 2026-11-27). DEC-08 (MA-03): **Open**, not resolved by DEC-09. |
+| Blocking decision | DEC-09 (MA-14): **Approved** (mentor decision confirmed 2026-11-27). DEC-08 (MA-03): **Approved** (gVisor with `network=none`, SPK-05), not resolved by DEC-09. |
 | Last updated | 2026-12-03 |
 
 > **Draft — DEC-09 applied.** DEC-09 is approved; the mentor decision was confirmed on 2026-11-27 (MA-14). The four approved choices are recorded in section 6. This contract is **not Approved**. DEC-09 does **not** decide DEC-08 (isolation mechanism), DEC-02 or any other judge isolation decision. Values marked **Stated** come from an approved or merged source that is named next to them. Values marked **Proposed** are suggestions for review and are not decided. Everything else is an open question (section 8). Conditions for final approval are listed in section 9.

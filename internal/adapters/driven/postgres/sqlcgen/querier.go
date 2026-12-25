@@ -13,8 +13,12 @@ import (
 type Querier interface {
 	GetUserByAuthSubject(ctx context.Context, authSubject string) (GetUserByAuthSubjectRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
+	InsertProblem(ctx context.Context, arg InsertProblemParams) (InsertProblemRow, error)
 	InsertUserIfNotExists(ctx context.Context, arg InsertUserIfNotExistsParams) error
-	ListPublishedProblems(ctx context.Context) ([]ListPublishedProblemsRow, error)
+	// First catalogue page: SPEC-F02 FR-01, FR-08.
+	ListPublishedProblems(ctx context.Context, rowLimit int32) ([]ListPublishedProblemsRow, error)
+	// Next catalogue page, strictly after the keyset cursor: SPEC-F02 FR-08, FR-09.
+	ListPublishedProblemsAfter(ctx context.Context, arg ListPublishedProblemsAfterParams) ([]ListPublishedProblemsAfterRow, error)
 	RefreshUserProfile(ctx context.Context, arg RefreshUserProfileParams) error
 }
 
