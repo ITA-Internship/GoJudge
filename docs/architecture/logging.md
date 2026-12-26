@@ -38,7 +38,7 @@ Example access-log line:
 | `request_id` | string | The request ID (see below). |
 | `addr` | string | Listen address, logged once at server startup. |
 | `check` | string | Name of a failed readiness check (for example `postgres`). |
-| `error` | string | Error text of a failed readiness check. Must not contain credentials. |
+| `error` | string | Error text of a failed readiness check, or of a failed request (for example the problem catalogue, F02-02). Must not contain credentials, query strings or request data. |
 
 Handlers may add other structured fields (for example `component`), provided they follow the rules below. Add any new field to this table in the same pull request.
 

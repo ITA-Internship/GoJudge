@@ -6,8 +6,9 @@ info:
     Initial OpenAPI 3.0.3 contract (`CON-03a`) for the GoJudge HTTP API.
 
     This baseline covers the authentication and caller profile surface delivered
-    by `F01-01` (`SPEC-F01`). Subsequent `CON-03` extensions will add endpoints
-    and error codes for later MVP features (`F01-02`, `F02`–`F09`).
+    by `F01-01` (`SPEC-F01`). Subsequent `CON-03` extensions add endpoints and
+    error codes for later MVP features (`F01-02`, `F02`–`F09`). The first
+    extension is the public problem catalogue (`F02-02`, `SPEC-F02` §7.1).
 
     Authentication uses RS256-signed OIDC Bearer access tokens issued by the
     configured identity provider. All operations require `BearerAuth` by default
@@ -22,6 +23,8 @@ servers:
 tags:
   - name: Authentication
     description: Authenticated caller identity and profile endpoints (`F01-01`).
+  - name: Catalogue
+    description: Public list of published problems (`F02-02`, `SPEC-F02`).
 
 security:
   - BearerAuth: []
@@ -83,6 +86,130 @@ paths:
         '503':
           $ref: '#/components/responses/ServiceUnavailableError'
 
+  /api/v1/problems:
+    get:
+      operationId: listProblems
+      summary: List published problems
+      description: |
+        Returns the published problems, one page at a time, with an optional
+        title search (`SPEC-F02` FR-01 to FR-14).
+
+        - Public: no `Authorization` header is needed, and every caller gets
+          the same entries (FR-07). Draft problems are never listed, searched
+          or counted (FR-02).
+        - Order: `difficulty` ascending, then `title`, then `id` (FR-08), also
+          for search results.
+        - Pages: keyset pagination. Pass `next_page_token` of a response as
+          `page_token` to get the next page; an empty `next_page_token` marks
+          the last page (FR-09).
+        - `solved_state` is `unknown` for every entry until `F02-04` (FR-05).
+      tags:
+        - Catalogue
+      security: []
+      parameters:
+        - name: page_size
+          in: query
+          required: false
+          description: |
+            Entries per page. Unset or `0`: 20. Values above 100 are lowered
+            to 100, not rejected. A negative value or one that is not an
+            integer gives `400` (FR-09, FR-10).
+          schema:
+            type: integer
+            minimum: 0
+            default: 20
+            example: 20
+        - name: page_token
+          in: query
+          required: false
+          description: |
+            Opaque value of `next_page_token` from an earlier response with
+            the same search `q`. Any other value, a changed token, or a token
+            used with a different `q` gives `400` (FR-10). The page size may
+            differ between pages.
+          schema:
+            type: string
+            maxLength: 2048
+        - name: q
+          in: query
+          required: false
+          description: |
+            Title search (FR-11). Case-insensitive. Leading and trailing
+            spaces are ignored; an empty or space-only value means no search.
+            A problem matches when every word of `q` is the start of a word in
+            its title. Characters other than letters and digits only separate
+            words; they are never search operators. More than 100 characters
+            after trimming, or a NUL character, gives `400`.
+          schema:
+            type: string
+            example: two sum
+        - name: If-None-Match
+          in: header
+          required: false
+          description: |
+            `ETag` of an earlier response. When it matches the current `ETag`,
+            the response is `304 Not Modified` with no body (FR-14).
+          schema:
+            type: string
+      responses:
+        '200':
+          description: One page of published problems. May be empty (FR-12).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlPublicCatalogue'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemCataloguePage'
+              examples:
+                firstPage:
+                  summary: A page with more entries after it
+                  value:
+                    problems:
+                      - id: 3f1c2a9e-8b4d-4c1e-9a2f-5d6e7f8a9b0c
+                        title: Two Sum
+                        difficulty: 800
+                        solved_state: unknown
+                      - id: 7a2d4c6e-1b3f-4a5c-8d7e-9f0a1b2c3d4e
+                        title: Sum of Digits
+                        difficulty: 900
+                        solved_state: unknown
+                    next_page_token: Q2hVSWdhZ2dFZ0FCQ0RF
+                lastPage:
+                  summary: The last page
+                  value:
+                    problems:
+                      - id: 9c8b7a6d-5e4f-4321-8fed-cba987654321
+                        title: Binary Search
+                        difficulty: 1000
+                        solved_state: unknown
+                    next_page_token: ''
+                empty:
+                  summary: No published problem, or no match for the search
+                  value:
+                    problems: []
+                    next_page_token: ''
+        '304':
+          description: |
+            `If-None-Match` matches the current `ETag`. No body (FR-14).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlPublicCatalogue'
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/CatalogueUnavailableError'
+
 components:
   securitySchemes:
     BearerAuth:
@@ -117,6 +244,23 @@ components:
         enum:
           - no-store
         example: no-store
+    CacheControlPublicCatalogue:
+      description: |
+        The catalogue holds no learner-specific data, so clients and shared
+        caches may keep it for up to 30 seconds, the freshness limit of
+        `SPEC-F02` FR-15.
+      schema:
+        type: string
+        enum:
+          - public, max-age=30
+        example: public, max-age=30
+    ETag:
+      description: |
+        Strong entity tag of the response body. Send it back in
+        `If-None-Match` to get `304 Not Modified` when nothing changed.
+      schema:
+        type: string
+        example: '"kQ9p3xV1bZ2rT8sYc4dN0w"'
 
   schemas:
     UserRole:
@@ -172,11 +316,15 @@ components:
     ErrorCode:
       type: string
       description: |
-        Stable machine-readable error code for `F01-01` responses. Subsequent
-        `CON-03` extensions may add codes for additional MVP features.
+        Stable machine-readable error code. `F01-01` defines `unauthorized` and
+        `service_unavailable`; `F02-02` adds `validation_error` and
+        `internal_error`. Subsequent `CON-03` extensions may add codes for
+        additional MVP features.
       enum:
         - unauthorized
         - service_unavailable
+        - validation_error
+        - internal_error
       example: unauthorized
 
     ErrorDetail:
@@ -206,6 +354,72 @@ components:
       properties:
         error:
           $ref: '#/components/schemas/ErrorDetail'
+
+    SolvedState:
+      type: string
+      description: |
+        Whether the caller has solved the problem (`SPEC-F02` FR-05). Always
+        `unknown` until `F02-04`; after it, `solved` or `unsolved` for a
+        signed-in learner and `unknown` for anyone else.
+      enum:
+        - solved
+        - unsolved
+        - unknown
+      example: unknown
+
+    ProblemSummary:
+      type: object
+      description: |
+        One catalogue entry: exactly these four fields (`SPEC-F02` FR-03). No
+        statement, tests, starter template or other problem content (FR-06).
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - difficulty
+        - solved_state
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Problem ID, used to open the problem details (`F03`) and to submit (`F06`).
+          example: 3f1c2a9e-8b4d-4c1e-9a2f-5d6e7f8a9b0c
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+          description: Problem title. Untrusted text; render it as plain text.
+          example: Two Sum
+        difficulty:
+          type: integer
+          format: int32
+          description: |
+            Difficulty value. The value set and its UI labels are `SPEC-F02`
+            OQ-02; the current schema allows 800 to 3500.
+          example: 800
+        solved_state:
+          $ref: '#/components/schemas/SolvedState'
+
+    ProblemCataloguePage:
+      type: object
+      description: One page of the problem catalogue.
+      additionalProperties: false
+      required:
+        - problems
+        - next_page_token
+      properties:
+        problems:
+          type: array
+          description: Entries in the catalogue order. May be empty.
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ProblemSummary'
+        next_page_token:
+          type: string
+          description: |
+            Opaque token for the next page, to be sent as `page_token`. Empty
+            string on the last page.
+          example: Q2hVSWdhZ2dFZ0FCQ0RF
 
   responses:
     UnauthorizedError:
@@ -253,3 +467,76 @@ components:
                 error:
                   code: service_unavailable
                   message: Authentication service unavailable.
+
+    ValidationError:
+      description: |
+        A request parameter is invalid. The message names the parameter, never
+        its value. No data is returned.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalidPageSize:
+              summary: Negative or non-integer page_size
+              value:
+                error:
+                  code: validation_error
+                  message: 'Invalid query parameter: page_size.'
+            invalidPageToken:
+              summary: Unknown or changed page_token, or one used with another q
+              value:
+                error:
+                  code: validation_error
+                  message: 'Invalid query parameter: page_token.'
+            invalidSearch:
+              summary: q longer than 100 characters or containing NUL
+              value:
+                error:
+                  code: validation_error
+                  message: 'Invalid query parameter: q.'
+
+    InternalError:
+      description: Unexpected server error. Generic message only; details are logged on the server.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            internalError:
+              summary: Unexpected server error
+              value:
+                error:
+                  code: internal_error
+                  message: Internal server error.
+
+    CatalogueUnavailableError:
+      description: |
+        The problem storage is unavailable, or it did not answer within the
+        2-second deadline (`SPEC-F02` FR-13). No list is returned.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            catalogueUnavailable:
+              summary: Problem storage unavailable
+              value:
+                error:
+                  code: service_unavailable
+                  message: Problem catalogue unavailable.
