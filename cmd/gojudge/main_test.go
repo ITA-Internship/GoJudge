@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
+	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
 
 type syncBuffer struct {
@@ -41,6 +43,17 @@ func TestRun_StartupErrors(t *testing.T) {
 		{"zero shutdown timeout", map[string]string{httpserver.EnvShutdownTimeout: "0s"}, "ShutdownTimeout"},
 		{"unparsable duration", map[string]string{httpserver.EnvReadTimeout: "fast"}, httpserver.EnvReadTimeout},
 		{"address without port", map[string]string{httpserver.EnvAddr: "localhost"}, "not host:port"},
+		{"no app variables", map[string]string{}, "DATABASE_URL, GOJUDGE_AUTH0_ISSUER, GOJUDGE_AUTH0_AUDIENCE"},
+		{"blank audience", map[string]string{
+			envDatabaseURL:   "postgres://localhost/gojudge",
+			envAuth0Issuer:   "https://tenant.example.com/",
+			envAuth0Audience: "  ",
+		}, envAuth0Audience},
+		{"issuer is not a URL", map[string]string{
+			envDatabaseURL:   "postgres://localhost/gojudge",
+			envAuth0Issuer:   "tenant.example.com",
+			envAuth0Audience: "https://gojudge-api",
+		}, "issuer must be"},
 	}
 
 	for _, tc := range tests {
@@ -53,11 +66,17 @@ func TestRun_StartupErrors(t *testing.T) {
 	}
 }
 
-func TestRun_StopsCleanlyOnCancel(t *testing.T) {
+// serve is tested without run, so the lifecycle test needs no database.
+func TestServe_StopsCleanlyOnCancel(t *testing.T) {
 	out := &syncBuffer{}
+	logger := observability.NewLogger(out, slog.LevelInfo)
+	srv, err := httpserver.New(httpserver.DefaultConfig(), logger)
+	if err != nil {
+		t.Fatalf("httpserver.New: %v", err)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, env(map[string]string{httpserver.EnvAddr: "127.0.0.1:0"}), out) }()
+	go func() { done <- serve(ctx, srv, "127.0.0.1:0", logger) }()
 
 	deadline := time.Now().Add(2 * time.Second)
 	for !strings.Contains(out.String(), "http server started") {
@@ -71,10 +90,10 @@ func TestRun_StopsCleanlyOnCancel(t *testing.T) {
 	select {
 	case err := <-done:
 		if err != nil {
-			t.Fatalf("run returned %v, want nil", err)
+			t.Fatalf("serve returned %v, want nil", err)
 		}
 	case <-time.After(httpserver.DefaultShutdownTimeout):
-		t.Fatal("run did not return within the shutdown deadline")
+		t.Fatal("serve did not return within the shutdown deadline")
 	}
 	if !strings.Contains(out.String(), "http server stopped") {
 		t.Errorf("missing stop log line: %s", out.String())
