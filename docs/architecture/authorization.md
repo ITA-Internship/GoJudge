@@ -54,15 +54,20 @@ allow-list `routes.PublicRoutes`.
 | `GET` | `/readyz` | public |
 | `GET` | `/api/v1/me` | authenticated |
 
-There are no administrator endpoints yet.
+There are no administrator endpoints yet, so a 403 on a route (#86 AC-03) is
+not applicable. `RequireRole` itself is tested in F01-02a. The first
+administrator endpoint adds the group and a 403 test for its route.
 
 ### Adding an endpoint
 
-- Protected endpoint: add it inside the matching group in
-  `routes.Register`.
-- Public endpoint: add it to `routes.PublicRoutes` as well, and keep
-  `security: []` for it in `api/openapi.yaml`.
+`app.NewServer` mounts all API routes through `routes.Register`.
 
-`TestDefaultDenial` sends an anonymous request to every registered route that
-is not in the allow-list and fails unless the answer is 401, so a route
-registered outside the groups is caught by the tests.
+- Authenticated endpoint: add it to the group that uses `Authenticate`.
+- Administrator endpoint: add it to a group that uses `Authenticate` and then
+  `RequireRole` with `user.RoleAdministrator`.
+- Public endpoint: register it outside these groups, add it to
+  `routes.PublicRoutes` and set `security: []` for it in `api/openapi.yaml`.
+
+`TestDefaultDenial` (`internal/app`) sends an anonymous request to every route
+of the real server that is not in the allow-list and fails unless the answer is
+401, so a route added without authentication is caught by the tests.

@@ -41,7 +41,8 @@ type Handlers struct {
 	Me http.Handler
 }
 
-// Register mounts the API routes on r.
+// Register mounts the API routes on r. docs/architecture/authorization.md
+// describes how to add public, authenticated and administrator endpoints.
 //
 // authenticate is middleware.Authenticate. It answers 401 when the token is
 // missing or invalid and puts the user, with the role read from PostgreSQL,
@@ -53,15 +54,4 @@ func Register(r chi.Router, authenticate Middleware, h Handlers) {
 
 		r.Method(http.MethodGet, "/api/v1/me", h.Me)
 	})
-
-	// Administrator-only endpoints go into their own group once they exist:
-	//
-	//	r.Group(func(r chi.Router) {
-	//		r.Use(authenticate)
-	//		r.Use(middleware.RequireRole(logger, user.RoleAdministrator))
-	//		...
-	//	})
-	//
-	// Public endpoints are added to PublicRoutes and registered outside the
-	// groups above.
 }
