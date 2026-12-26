@@ -39,5 +39,35 @@ Tokens and `Authorization` header values are never logged.
 
 ## Endpoint policy (F01-02b)
 
-Every API route has an explicit access policy: `public`, `authenticated` or
-`administrator`. A route without a valid policy is refused.
+Deny by default: every route needs a valid token unless it is in the public
+allow-list `routes.PublicRoutes`.
+
+| Group | Middleware | No / invalid token | Learner | Administrator |
+|---|---|---|---|---|
+| public (allow-list) | none | allowed | allowed | allowed |
+| authenticated | `Authenticate` | 401 | allowed | allowed |
+| administrator | `Authenticate` + `RequireRole(administrator)` | 401 | 403 | allowed |
+
+| Method | Path | Group |
+|---|---|---|
+| `GET` | `/livez` | public |
+| `GET` | `/readyz` | public |
+| `GET` | `/api/v1/me` | authenticated |
+
+There are no administrator endpoints yet, so a 403 on a route (#86 AC-03) is
+not applicable. `RequireRole` itself is tested in F01-02a. The first
+administrator endpoint adds the group and a 403 test for its route.
+
+### Adding an endpoint
+
+`app.NewServer` mounts all API routes through `routes.Register`.
+
+- Authenticated endpoint: add it to the group that uses `Authenticate`.
+- Administrator endpoint: add it to a group that uses `Authenticate` and then
+  `RequireRole` with `user.RoleAdministrator`.
+- Public endpoint: register it outside these groups, add it to
+  `routes.PublicRoutes` and set `security: []` for it in `api/openapi.yaml`.
+
+`TestDefaultDenial` (`internal/app`) sends an anonymous request to every route
+of the real server that is not in the allow-list and fails unless the answer is
+401, so a route added without authentication is caught by the tests.

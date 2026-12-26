@@ -6,6 +6,7 @@ package app
 
 import (
 	"log/slog"
+	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/userbridge"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/handlers"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/routes"
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 	coreuser "github.com/ITA-Internship/GoJudge/internal/core/user"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
@@ -32,9 +34,9 @@ func NewServer(serverCfg httpserver.Config, authCfg auth0.Config, pool *pgxpool.
 		return nil, err
 	}
 	srv.AddReadinessCheck("postgres", pool.Ping)
-	srv.Router().
-		With(middleware.Authenticate(authenticator, logger)).
-		Get("/api/v1/me", handlers.MeHandler)
+	routes.Register(srv.Router(), middleware.Authenticate(authenticator, logger), routes.Handlers{
+		Me: http.HandlerFunc(handlers.MeHandler),
+	})
 
 	return srv, nil
 }
