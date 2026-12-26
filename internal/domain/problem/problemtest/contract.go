@@ -12,7 +12,7 @@ import (
 )
 
 // RunRepositoryContract runs the problem.Repository contract (SPEC-F02
-// FR-01, FR-02, FR-08, FR-09, FR-12) against an implementation. It runs
+// FR-01, FR-02, FR-08, FR-09, FR-11, FR-12) against an implementation. It runs
 // against FakeRepository in unit tests and against the PostgreSQL adapter
 // in integration tests, so both behave the same and FakeRepository stays a
 // faithful double.
@@ -159,6 +159,83 @@ func RunRepositoryContract(t *testing.T, newRepo func(t *testing.T) problem.Repo
 			t.Fatalf("paged list %v differs from the single list", ids(all))
 		}
 	})
+
+	// SPEC-F02 FR-11, AC-11, AC-12 (F02-02): every word of the search is
+	// the start of a word in the title, case-insensitive; punctuation only
+	// separates words.
+	t.Run("Search", func(t *testing.T) {
+		repo := newRepo(t)
+		mustCreate(t, repo, "Two Sum", 800, problem.StatusPublished)
+		mustCreate(t, repo, "Sum of Digits", 900, problem.StatusPublished)
+		mustCreate(t, repo, "Binary Search", 1000, problem.StatusPublished)
+		mustCreate(t, repo, "Checksum", 800, problem.StatusPublished)
+		mustCreate(t, repo, "Range-Sum Query", 1200, problem.StatusPublished)
+		mustCreate(t, repo, "Summary Draft", 800, problem.StatusDraft)
+
+		tests := []struct {
+			q    string
+			want []string
+		}{
+			{"sum", []string{"Two Sum", "Sum of Digits", "Range-Sum Query"}},
+			{"SU", []string{"Two Sum", "Sum of Digits", "Range-Sum Query"}},
+			{"two su", []string{"Two Sum"}},
+			{"sum & !*", []string{"Two Sum", "Sum of Digits", "Range-Sum Query"}},
+			{"range", []string{"Range-Sum Query"}},
+			{"digits sum", []string{"Sum of Digits"}},
+			{"um", []string{}},
+			{"xyz", []string{}},
+		}
+		for _, tc := range tests {
+			t.Run(tc.q, func(t *testing.T) {
+				got := mustSearch(t, repo, tc.q, nil, 100)
+				if got == nil {
+					t.Fatal("SearchPublished returned nil, want a non-nil slice")
+				}
+				if titles := titlesOf(got); !slices.Equal(titles, tc.want) {
+					t.Fatalf("titles = %v, want %v", titles, tc.want)
+				}
+			})
+		}
+	})
+
+	// FR-08, FR-09 with FR-11: search results keep the catalogue order and
+	// page with the same keyset cursor.
+	t.Run("SearchPages", func(t *testing.T) {
+		repo := newRepo(t)
+		for i := 1; i <= 5; i++ {
+			mustCreate(t, repo, fmt.Sprintf("Sum P%02d", i), 800, problem.StatusPublished)
+			mustCreate(t, repo, fmt.Sprintf("Other P%02d", i), 800, problem.StatusPublished)
+		}
+
+		var all []problem.Summary
+		var after *problem.Cursor
+		for range 10 {
+			page := mustSearch(t, repo, "sum", after, 2)
+			if len(page) == 0 {
+				break
+			}
+			all = append(all, page...)
+			next := problem.CursorOf(page[len(page)-1])
+			after = &next
+		}
+		want := []string{"Sum P01", "Sum P02", "Sum P03", "Sum P04", "Sum P05"}
+		if titles := titlesOf(all); !slices.Equal(titles, want) {
+			t.Fatalf("paged search = %v, want %v", titles, want)
+		}
+	})
+}
+
+func mustSearch(t *testing.T, repo problem.Repository, q string, after *problem.Cursor, limit int32) []problem.Summary {
+	t.Helper()
+	search, err := problem.ParseTitleSearch(q)
+	if err != nil {
+		t.Fatalf("ParseTitleSearch(%q): %v", q, err)
+	}
+	got, err := repo.SearchPublished(context.Background(), search, after, limit)
+	if err != nil {
+		t.Fatalf("SearchPublished(%q): %v", q, err)
+	}
+	return got
 }
 
 func mustCreate(t *testing.T, repo problem.Repository, title string, difficulty int32, status problem.Status) problem.Problem {

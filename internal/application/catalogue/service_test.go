@@ -336,3 +336,87 @@ func TestNewService_NilRepositoryPanics(t *testing.T) {
 	}()
 	catalogue.NewService(nil)
 }
+
+// F02-02, SPEC-F02 FR-11: a title search goes to SearchPublished, no search
+// to ListPublished, with the same look-ahead and cursor rules.
+func TestListPublished_SearchRouting(t *testing.T) {
+	rows := problemtest.Summaries(3)
+	search, err := problem.ParseTitleSearch("p00")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("no search", func(t *testing.T) {
+		repo := &problemtest.StubRepository{ListFn: listFn(rows, nil)}
+		page, err := catalogue.NewService(repo).ListPublished(context.Background(), catalogue.PageRequest{Limit: 2})
+		if err != nil {
+			t.Fatalf("ListPublished: %v", err)
+		}
+		if repo.ListCalls() != 1 || repo.SearchCalls() != 0 {
+			t.Fatalf("calls: list=%d search=%d, want 1 and 0", repo.ListCalls(), repo.SearchCalls())
+		}
+		if len(page.Problems) != 2 || page.Next == nil {
+			t.Fatalf("page = %+v, want 2 problems and a next cursor", page)
+		}
+	})
+
+	t.Run("search", func(t *testing.T) {
+		var gotSearch problem.TitleSearch
+		var gotLimit int32
+		repo := &problemtest.StubRepository{
+			SearchFn: func(_ context.Context, s problem.TitleSearch, _ *problem.Cursor, limit int32) ([]problem.Summary, error) {
+				gotSearch, gotLimit = s, limit
+				return rows[:2], nil
+			},
+		}
+		page, err := catalogue.NewService(repo).ListPublished(context.Background(), catalogue.PageRequest{Limit: 2, Search: search})
+		if err != nil {
+			t.Fatalf("ListPublished: %v", err)
+		}
+		if repo.ListCalls() != 0 || repo.SearchCalls() != 1 {
+			t.Fatalf("calls: list=%d search=%d, want 0 and 1", repo.ListCalls(), repo.SearchCalls())
+		}
+		if gotSearch.Key() != "p00" || gotLimit != 3 {
+			t.Fatalf("SearchPublished got search %q, limit %d; want \"p00\", 3", gotSearch.Key(), gotLimit)
+		}
+		if len(page.Problems) != 2 || page.Next != nil {
+			t.Fatalf("page = %+v, want 2 problems and no next cursor", page)
+		}
+	})
+
+	t.Run("search error is classified", func(t *testing.T) {
+		repo := &problemtest.StubRepository{
+			SearchFn: func(context.Context, problem.TitleSearch, *problem.Cursor, int32) ([]problem.Summary, error) {
+				return nil, context.DeadlineExceeded
+			},
+		}
+		page, err := catalogue.NewService(repo).ListPublished(context.Background(), catalogue.PageRequest{Limit: 2, Search: search})
+		if !errors.Is(err, problem.ErrUnavailable) {
+			t.Fatalf("err = %v, want ErrUnavailable", err)
+		}
+		assertZeroPage(t, page)
+	})
+}
+
+// SPEC-F02 AC-11 through the service and the in-memory repository.
+func TestListPublished_SearchWithFake(t *testing.T) {
+	svc, _ := newFakeService(t,
+		published("Two Sum", 800), published("Sum of Digits", 900),
+		published("Binary Search", 1000), draft("Sum Draft", 800))
+
+	search, err := problem.ParseTitleSearch("  SUM ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := svc.ListPublished(context.Background(), catalogue.PageRequest{Limit: 10, Search: search})
+	if err != nil {
+		t.Fatalf("ListPublished: %v", err)
+	}
+	var titles []string
+	for _, p := range page.Problems {
+		titles = append(titles, p.Title)
+	}
+	if want := []string{"Two Sum", "Sum of Digits"}; !slices.Equal(titles, want) {
+		t.Fatalf("titles = %v, want %v", titles, want)
+	}
+}

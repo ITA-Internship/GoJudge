@@ -124,3 +124,97 @@ func (q *Queries) ListPublishedProblemsAfter(ctx context.Context, arg ListPublis
 	}
 	return items, nil
 }
+
+const searchPublishedProblems = `-- name: SearchPublishedProblems :many
+SELECT id, title, difficulty
+FROM problems
+WHERE status = 'published'
+  AND to_tsvector('simple', title) @@ to_tsquery('simple', $1::text)
+ORDER BY difficulty, title, id
+LIMIT $2
+`
+
+type SearchPublishedProblemsParams struct {
+	Search   string
+	RowLimit int32
+}
+
+type SearchPublishedProblemsRow struct {
+	ID         uuid.UUID
+	Title      string
+	Difficulty int32
+}
+
+// First page of a title search: SPEC-F02 FR-01, FR-08, FR-11.
+// @search is a tsquery built by the adapter from letters and digits only.
+func (q *Queries) SearchPublishedProblems(ctx context.Context, arg SearchPublishedProblemsParams) ([]SearchPublishedProblemsRow, error) {
+	rows, err := q.db.Query(ctx, searchPublishedProblems, arg.Search, arg.RowLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchPublishedProblemsRow{}
+	for rows.Next() {
+		var i SearchPublishedProblemsRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Difficulty); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchPublishedProblemsAfter = `-- name: SearchPublishedProblemsAfter :many
+SELECT id, title, difficulty
+FROM problems
+WHERE status = 'published'
+  AND to_tsvector('simple', title) @@ to_tsquery('simple', $1::text)
+  AND (difficulty, title, id) > ($2::integer, $3::text, $4::uuid)
+ORDER BY difficulty, title, id
+LIMIT $5
+`
+
+type SearchPublishedProblemsAfterParams struct {
+	Search          string
+	AfterDifficulty int32
+	AfterTitle      string
+	AfterID         uuid.UUID
+	RowLimit        int32
+}
+
+type SearchPublishedProblemsAfterRow struct {
+	ID         uuid.UUID
+	Title      string
+	Difficulty int32
+}
+
+// Next page of a title search, strictly after the keyset cursor:
+// SPEC-F02 FR-08, FR-09, FR-11.
+func (q *Queries) SearchPublishedProblemsAfter(ctx context.Context, arg SearchPublishedProblemsAfterParams) ([]SearchPublishedProblemsAfterRow, error) {
+	rows, err := q.db.Query(ctx, searchPublishedProblemsAfter,
+		arg.Search,
+		arg.AfterDifficulty,
+		arg.AfterTitle,
+		arg.AfterID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []SearchPublishedProblemsAfterRow{}
+	for rows.Next() {
+		var i SearchPublishedProblemsAfterRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Difficulty); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

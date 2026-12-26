@@ -10,7 +10,7 @@
 | OpenAPI document | [`api/openapi.yaml`](../../api/openapi.yaml) (OpenAPI `3.0.3`) |
 | GitHub Issue | [#75](https://github.com/ITA-Internship/GoJudge/issues/75) (`CON-03a`) |
 | References | [`SPEC-F01`](../../specs/features/F01-accounts-and-access.md), [`CON-05`](CON-05.md), [`docs/architecture/http-server.md`](../architecture/http-server.md), [`docs/architecture/logging.md`](../architecture/logging.md) |
-| Last updated | 2026-12-10 |
+| Last updated | 2026-12-26 |
 
 > **Partial scope (`CON-03a`).** This initial slice defines only the OpenAPI baseline and the authentication and caller profile surface delivered by `F01-01`. Merging `CON-03a` establishes the agreed input for `INF-06` and frontend authentication work, and does **not** imply completion or formal approval of the full `CON-03` MVP contract.
 
@@ -75,6 +75,21 @@ Registration, sign-in, and sign-out take place at the identity provider and are 
   - `X-Request-ID`: echoed or generated correlation ID (`[A-Za-z0-9_-]{1,64}`) set on every response by HTTP server middleware (`INF-07`).
   - `Cache-Control: no-store`: prevents intermediaries and clients from caching error responses (`401`, `503`) and authenticated profile responses (`200`).
 
+### 3.3 Extension: Problem Catalogue (`F02-02`)
+
+Proposed with `F02-02` (S4-06), following [`SPEC-F02`](../../specs/features/F02-problem-catalogue.md) §7.1 (Approved). Agreement of the dependent pairs is recorded on the pull request.
+
+| Method | Path | Operation ID | Auth | Status codes |
+|--------|------|--------------|------|--------------|
+| `GET` | `/api/v1/problems` | `listProblems` | Public (`security: []`) | `200`, `304`, `400`, `500`, `503` |
+
+- **Path:** `/api/v1/problems`, the proposed default of `SPEC-F02` OQ-01, consistent with `/api/v1/submissions` (`SPEC-F06`, `SPEC-F08`).
+- **Query parameters:** `page_size` (integer; unset or `0` → 20, above 100 → 100, negative or not an integer → `400`), `page_token` (opaque, from `next_page_token`, bound to the same `q`), `q` (title search, at most 100 characters after trimming, no NUL).
+- **Success (`200 OK`):** `ProblemCataloguePage` — `problems` (array of `ProblemSummary`: `id`, `title`, `difficulty`, `solved_state`, nothing else) and `next_page_token` (empty string on the last page). No hypermedia links (`SPEC-F02` OQ-04 proposed default).
+- **Pagination:** keyset, with the parameter names of Google AIP-158 (`page_size`, `page_token`, `next_page_token`). This answers C03-OQ-05 for the catalogue; `F08` is expected to use the same shape.
+- **Caching:** `200` and `304` carry `Cache-Control: public, max-age=30` and a strong `ETag`; `If-None-Match` with the current `ETag` gives `304` with no body. Error responses carry `Cache-Control: no-store`.
+- **New error codes:** `validation_error` (`400`) and `internal_error` (`500`), added to `ErrorCode` with the reusable responses `ValidationError` and `InternalError`. `503` uses `CatalogueUnavailableError` (`code: service_unavailable`, `message: "Problem catalogue unavailable."`), because the existing `ServiceUnavailableError` describes authentication failures.
+
 ---
 
 ## 4. Dependent Pairs
@@ -97,7 +112,7 @@ Pair B also consumes `CON-03a` directly as the input specification for `INF-06` 
 | C03-OQ-02 | Confirm which exact claims (`email`, `name`) are populated in production Auth0 access tokens. | `SPEC-F01 OQ-5` | Pair B / Auth0 tenant owner | No | `email` and `display_name` are documented as `nullable: true`, matching `SPEC-F01` §7.1. |
 | C03-OQ-03 | Confirm that `GET /api/v1/me` `200 OK` responses set `Cache-Control: no-store` consistently with `401` and `503` error responses. | `F01-01` handler | Pair B | No | Documented on `200`, `401`, and `503` responses in `api/openapi.yaml` to prevent caching caller PII. |
 | C03-OQ-04 | Confirm whether `405 Method Not Allowed` responses from the HTTP router should later be standardized onto the JSON `ErrorResponse` envelope across `/api/v1/*` routes. | `docs/architecture/http-server.md` | Pair B / API owners | No | Not documented on `GET /api/v1/me` in `CON-03a`; deferred to a later API-wide extension if needed. |
-| C03-OQ-05 | Confirm keyset pagination parameters and response shapes (`page_size`, `page_token`, `next_page_token`) before adding list endpoints. | `SPEC-F08 OQ-02`, `TST-05 MQ-08` | Pair A, `CON-03` owner | No (out of `CON-03a` scope) | Deferred until list endpoints are added to `CON-03`. |
+| C03-OQ-05 | Confirm keyset pagination parameters and response shapes (`page_size`, `page_token`, `next_page_token`) before adding list endpoints. | `SPEC-F08 OQ-02`, `TST-05 MQ-08` | Pair A, `CON-03` owner | No (out of `CON-03a` scope) | Proposed with the `F02-02` extension (§3.3): AIP-158 names, opaque keyset `page_token`, empty `next_page_token` on the last page. Pending agreement of the dependent pairs. |
 
 ---
 
@@ -119,3 +134,4 @@ Pair B also consumes `CON-03a` directly as the input specification for `INF-06` 
 |------|--------|--------|
 | 2026-12-09 | Initial `CON-03a` OpenAPI `3.0.3` specification and contract summary covering `F01-01` authentication and `GET /api/v1/me` (issue #75). | Pair B |
 | 2026-12-10 | Review fixes: moved OpenAPI specification to `api/openapi.yaml` and moved `BearerAuth` to top-level `security` so new endpoints are protected by default (`security: []` for public routes). | Pair B |
+| 2026-12-26 | Proposed extension §3.3 for `F02-02`: public `GET /api/v1/problems` with keyset pagination, title search, `ETag` caching, and the error codes `validation_error` and `internal_error`. | Pair B |

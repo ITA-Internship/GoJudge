@@ -40,7 +40,7 @@ func compareOrder(a, b problem.Cursor) int {
 
 // FakeRepository is an in-memory problem.Repository that follows the port
 // contract: published only, FR-08 order, keyset start after the cursor,
-// limit. It is safe for concurrent use. Use NewFakeRepository.
+// limit, and the FR-11 title search. It is safe for concurrent use. Use NewFakeRepository.
 type FakeRepository struct {
 	mu       sync.Mutex
 	problems []problem.Problem
@@ -68,6 +68,20 @@ func (r *FakeRepository) Create(ctx context.Context, p problem.NewProblem) (prob
 
 // ListPublished implements the port contract in memory.
 func (r *FakeRepository) ListPublished(ctx context.Context, after *problem.Cursor, limit int32) ([]problem.Summary, error) {
+	return r.list(ctx, problem.TitleSearch{}, after, limit)
+}
+
+// SearchPublished implements the port contract in memory, with the FR-11
+// rule of problem.TitleSearch.Matches.
+func (r *FakeRepository) SearchPublished(ctx context.Context, search problem.TitleSearch, after *problem.Cursor, limit int32) ([]problem.Summary, error) {
+	if search.IsZero() {
+		return nil, errors.New("problemtest: SearchPublished called with an empty title search")
+	}
+	return r.list(ctx, search, after, limit)
+}
+
+// list is ListPublished with a title filter; the zero search matches all.
+func (r *FakeRepository) list(ctx context.Context, search problem.TitleSearch, after *problem.Cursor, limit int32) ([]problem.Summary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -76,7 +90,7 @@ func (r *FakeRepository) ListPublished(ctx context.Context, after *problem.Curso
 
 	out := make([]problem.Summary, 0)
 	for _, p := range r.problems {
-		if p.Status != problem.StatusPublished {
+		if p.Status != problem.StatusPublished || !search.Matches(p.Title) {
 			continue
 		}
 		s := problem.Summary{ID: p.ID, Title: p.Title, Difficulty: p.Difficulty}
@@ -99,10 +113,12 @@ func (r *FakeRepository) ListPublished(ctx context.Context, after *problem.Curso
 type StubRepository struct {
 	CreateFn func(ctx context.Context, p problem.NewProblem) (problem.Problem, error)
 	ListFn   func(ctx context.Context, after *problem.Cursor, limit int32) ([]problem.Summary, error)
+	SearchFn func(ctx context.Context, search problem.TitleSearch, after *problem.Cursor, limit int32) ([]problem.Summary, error)
 
 	mu          sync.Mutex
 	createCalls int
 	listCalls   int
+	searchCalls int
 }
 
 // Create calls CreateFn.
@@ -127,6 +143,17 @@ func (r *StubRepository) ListPublished(ctx context.Context, after *problem.Curso
 	return r.ListFn(ctx, after, limit)
 }
 
+// SearchPublished calls SearchFn.
+func (r *StubRepository) SearchPublished(ctx context.Context, search problem.TitleSearch, after *problem.Cursor, limit int32) ([]problem.Summary, error) {
+	r.mu.Lock()
+	r.searchCalls++
+	r.mu.Unlock()
+	if r.SearchFn == nil {
+		return nil, ErrStoreDown
+	}
+	return r.SearchFn(ctx, search, after, limit)
+}
+
 // CreateCalls returns how many times Create was called.
 func (r *StubRepository) CreateCalls() int {
 	r.mu.Lock()
@@ -139,6 +166,13 @@ func (r *StubRepository) ListCalls() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.listCalls
+}
+
+// SearchCalls returns how many times SearchPublished was called.
+func (r *StubRepository) SearchCalls() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.searchCalls
 }
 
 // BlockingRepository never answers: every call waits until its context is
@@ -154,6 +188,12 @@ func (BlockingRepository) Create(ctx context.Context, _ problem.NewProblem) (pro
 
 // ListPublished blocks until ctx is done.
 func (BlockingRepository) ListPublished(ctx context.Context, _ *problem.Cursor, _ int32) ([]problem.Summary, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// SearchPublished blocks until ctx is done.
+func (BlockingRepository) SearchPublished(ctx context.Context, _ problem.TitleSearch, _ *problem.Cursor, _ int32) ([]problem.Summary, error) {
 	<-ctx.Done()
 	return nil, ctx.Err()
 }

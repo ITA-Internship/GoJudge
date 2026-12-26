@@ -20,6 +20,12 @@ type Querier interface {
 	// Next catalogue page, strictly after the keyset cursor: SPEC-F02 FR-08, FR-09.
 	ListPublishedProblemsAfter(ctx context.Context, arg ListPublishedProblemsAfterParams) ([]ListPublishedProblemsAfterRow, error)
 	RefreshUserProfile(ctx context.Context, arg RefreshUserProfileParams) error
+	// First page of a title search: SPEC-F02 FR-01, FR-08, FR-11.
+	// @search is a tsquery built by the adapter from letters and digits only.
+	SearchPublishedProblems(ctx context.Context, arg SearchPublishedProblemsParams) ([]SearchPublishedProblemsRow, error)
+	// Next page of a title search, strictly after the keyset cursor:
+	// SPEC-F02 FR-08, FR-09, FR-11.
+	SearchPublishedProblemsAfter(ctx context.Context, arg SearchPublishedProblemsAfterParams) ([]SearchPublishedProblemsAfterRow, error)
 }
 
 var _ Querier = (*Queries)(nil)
