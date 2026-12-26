@@ -15,6 +15,7 @@ import (
 	"github.com/ITA-Internship/GoJudge/internal/app"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
+	"github.com/ITA-Internship/GoJudge/test/integration/testdb"
 )
 
 // testAPI is a running application with its own database and token issuer.
@@ -30,7 +31,7 @@ type testAPI struct {
 // removed when the test ends.
 func newTestAPI(t *testing.T) testAPI {
 	t.Helper()
-	pool := newTestDatabase(t)
+	pool := testdb.New(t)
 	idp := newFakeAuth0(t)
 
 	logs := &syncBuffer{}

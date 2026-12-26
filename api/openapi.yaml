@@ -172,10 +172,11 @@ components:
     ErrorCode:
       type: string
       description: |
-        Stable machine-readable error code for `F01-01` responses. Subsequent
+        Stable machine-readable error code for `F01` responses. Subsequent
         `CON-03` extensions may add codes for additional MVP features.
       enum:
         - unauthorized
+        - forbidden
         - service_unavailable
       example: unauthorized
 
@@ -230,6 +231,28 @@ components:
                 error:
                   code: unauthorized
                   message: Authentication required.
+
+    ForbiddenError:
+      description: |
+        The caller is authenticated, but the application role resolved from
+        server-controlled PostgreSQL data does not allow the operation
+        (`F01-02`). Role claims in the access token are ignored.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            forbidden:
+              summary: Authenticated caller without an allowed role
+              value:
+                error:
+                  code: forbidden
+                  message: You do not have permission to perform this action.
 
     ServiceUnavailableError:
       description: |

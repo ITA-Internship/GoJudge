@@ -39,7 +39,8 @@ Example access-log line:
 | `addr` | string | Listen address, logged once at server startup. |
 | `check` | string | Name of a failed readiness check (for example `postgres`). |
 | `error` | string | Error text of a failed readiness check. Must not contain credentials. |
-| `reason_code` | string | Fixed code describing why authentication failed (never contains token or parser details). |
+| `reason_code` | string | Fixed code describing why authentication or authorization failed (never contains token or parser details). |
+| `user_id` | string | Local user ID of the caller whose request was denied (SPEC-F01 FR-17). Never the email or the identity provider subject. |
 
 Handlers may add other structured fields (for example `component`), provided they follow the rules below. Add any new field to this table in the same pull request.
 
@@ -48,7 +49,7 @@ Handlers may add other structured fields (for example `component`), provided the
 - Credentials, `Authorization` headers, cookies, tokens, passwords or secrets. Headers are not logged.
 - Learner-submitted source code. Request bodies are not logged.
 - Query strings, because they can carry tokens.
-- Personal data beyond the request ID, method, path, status and duration.
+- Personal data beyond the request ID, method, path, status and duration, except the local `user_id` on a denied request.
 
 Do not put these in `msg` or in custom fields either. Do not pass whole `*http.Request` values, header maps or bodies to the logger.
 
