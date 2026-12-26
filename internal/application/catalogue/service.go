@@ -8,8 +8,12 @@
 // the next cursor (FR-09), the repository deadline and the error
 // classification (FR-13).
 //
+// The title search (FR-11) arrives here already parsed as a
+// problem.TitleSearch and is passed to the repository.
+//
 // Not in this package (SPEC-F02 §6): page_size normalisation, page-token
-// encoding, the title search (FR-11) and the cache. They belong to F02-02.
+// encoding, parsing of the q parameter and the cache. They belong to the
+// F02-02 HTTP adapter.
 package catalogue
 
 import (
@@ -46,6 +50,10 @@ type PageRequest struct {
 	After *problem.Cursor
 	// Limit is the page size, 1..MaxPageSize.
 	Limit int
+	// Search is the title search (FR-11). The zero value lists every
+	// published problem. A cursor is only meaningful with the same Search
+	// it was issued for; F02-02 binds page tokens to Search.Key().
+	Search problem.TitleSearch
 }
 
 // Page is one catalogue page.
@@ -94,7 +102,8 @@ func (s *Service) Create(ctx context.Context, p problem.NewProblem) (problem.Pro
 }
 
 // ListPublished returns one page of published problems in the FR-08 order
-// (FR-01, FR-02, FR-08, FR-09).
+// (FR-01, FR-02, FR-08, FR-09), restricted to req.Search when it is set
+// (FR-11).
 //
 // It reads one row more than req.Limit to know whether another page exists
 // (SPEC-F02 §6). Next is set only when that extra row exists, so the last
@@ -117,7 +126,7 @@ func (s *Service) ListPublished(ctx context.Context, req PageRequest) (Page, err
 	defer cancel()
 
 	// #nosec G115 -- req.Limit is checked to be within 1..MaxPageSize above.
-	rows, err := s.repo.ListPublished(ctx, req.After, int32(req.Limit+1))
+	rows, err := s.list(ctx, req.Search, req.After, int32(req.Limit+1))
 	if err != nil {
 		return Page{}, fmt.Errorf("catalogue: list published: %w", classify(err))
 	}
@@ -130,6 +139,15 @@ func (s *Service) ListPublished(ctx context.Context, req PageRequest) (Page, err
 	}
 	page.Problems = append(page.Problems, rows...)
 	return page, nil
+}
+
+// list calls the repository method for the search: SearchPublished for a
+// title search, ListPublished for none (FR-11).
+func (s *Service) list(ctx context.Context, search problem.TitleSearch, after *problem.Cursor, limit int32) ([]problem.Summary, error) {
+	if search.IsZero() {
+		return s.repo.ListPublished(ctx, after, limit)
+	}
+	return s.repo.SearchPublished(ctx, search, after, limit)
 }
 
 // classify marks an exceeded deadline as problem.ErrUnavailable (FR-13).
