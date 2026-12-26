@@ -20,7 +20,11 @@ type Repository interface {
 	// order (difficulty, title, ID ascending), starting strictly after the
 	// cursor, or from the start when after is nil. Drafts are never returned
 	// (FR-01, FR-02). No rows is a non-nil empty slice, not an error (FR-12).
-	//
-	// TODO(F02-02): the title-search condition (FR-11) is added here.
 	ListPublished(ctx context.Context, after *Cursor, limit int32) ([]Summary, error)
+
+	// SearchPublished is ListPublished restricted to the problems whose
+	// title matches search (FR-11, TitleSearch.Matches), in the same FR-08
+	// order and with the same cursor and limit rules (F02-02). search must
+	// not be the zero TitleSearch; callers use ListPublished for no search.
+	SearchPublished(ctx context.Context, search TitleSearch, after *Cursor, limit int32) ([]Summary, error)
 }
