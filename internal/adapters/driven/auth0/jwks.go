@@ -3,12 +3,15 @@ package auth0
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/auth0/go-jwt-middleware/v3/jwks"
+	"github.com/cenkalti/backoff/v5"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
@@ -16,9 +19,13 @@ import (
 )
 
 const (
-	defaultJWKSRetryDelay         = 100 * time.Millisecond
-	defaultJWKSRefreshCooldown    = 10 * time.Second
-	defaultJWKSSharedFetchTimeout = 10 * time.Second
+	defaultJWKSRetryDelay      = 100 * time.Millisecond
+	defaultJWKSRefreshCooldown = 10 * time.Second
+
+	sfKeyFetch   = "jwks-fetch"
+	sfKeyRefresh = "jwks-refresh"
+
+	jwksDeadlineSlack = 500 * time.Millisecond
 )
 
 // JWKSOption customizes optional JWKSProvider behavior.
@@ -75,7 +82,9 @@ type JWKSProvider struct {
 	cached            any
 	fetchedAt         time.Time
 	hasCache          bool
+	cachedSeq         uint64
 	lastForcedRefresh time.Time
+	nextFetchSeq      atomic.Uint64
 	sf                singleflight.Group
 }
 
@@ -120,10 +129,16 @@ func NewJWKSProvider(cfg Config, opts ...JWKSOption) (*JWKSProvider, error) {
 }
 
 // fetchAndCache deduplicates concurrent JWKS refreshes via singleflight and updates the cache.
-// When force is false, it re-checks cache freshness before fetching to avoid redundant requests.
+// Normal fetches and forced unknown-kid refreshes use distinct singleflight keys so a forced
+// refresh never joins a pre-rotation fetch that is already in flight.
 // The shared fetch is detached from caller cancellation so one cancelled waiter cannot abort it for others.
 func (p *JWKSProvider) fetchAndCache(ctx context.Context, force bool) (any, error) {
-	ch := p.sf.DoChan("jwks", func() (any, error) {
+	sfKey := sfKeyFetch
+	if force {
+		sfKey = sfKeyRefresh
+	}
+
+	ch := p.sf.DoChan(sfKey, func() (any, error) {
 		if !force {
 			p.mu.RLock()
 			if p.hasCache && p.now().Sub(p.fetchedAt) < p.cfg.JWKSCacheTTL {
@@ -133,16 +148,24 @@ func (p *JWKSProvider) fetchAndCache(ctx context.Context, force bool) (any, erro
 			}
 			p.mu.RUnlock()
 		}
-		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), defaultJWKSSharedFetchTimeout)
+
+		seq := p.nextFetchSeq.Add(1)
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), p.sharedFetchTimeout())
 		defer cancel()
 		keys, err := p.fetchWithRetry(fetchCtx)
 		if err != nil {
 			return nil, err
 		}
+
 		p.mu.Lock()
-		p.cached = keys
-		p.fetchedAt = p.now()
-		p.hasCache = true
+		if !p.hasCache || seq > p.cachedSeq {
+			p.cached = keys
+			p.fetchedAt = p.now()
+			p.hasCache = true
+			p.cachedSeq = seq
+		} else {
+			keys = p.cached
+		}
 		p.mu.Unlock()
 		return keys, nil
 	})
@@ -152,6 +175,28 @@ func (p *JWKSProvider) fetchAndCache(ctx context.Context, force bool) (any, erro
 	case res := <-ch:
 		return res.Val, res.Err
 	}
+}
+
+// sharedFetchTimeout derives the shared fetch deadline from the configured attempt timeout,
+// retry count, and worst-case exponential backoff delays so configured retries are honoured.
+func (p *JWKSProvider) sharedFetchTimeout() time.Duration {
+	attempts := p.cfg.JWKSMaxRetries + 1
+	total := time.Duration(attempts) * p.cfg.JWKSFetchTimeout
+
+	if p.retryDelay > 0 && p.cfg.JWKSMaxRetries > 0 {
+		interval := p.retryDelay
+		maxJitterFactor := 1 + backoff.DefaultRandomizationFactor
+		for range p.cfg.JWKSMaxRetries {
+			total += time.Duration(math.Ceil(float64(interval) * maxJitterFactor))
+			if float64(interval) >= float64(backoff.DefaultMaxInterval)/backoff.DefaultMultiplier {
+				interval = backoff.DefaultMaxInterval
+			} else {
+				interval = time.Duration(float64(interval) * backoff.DefaultMultiplier)
+			}
+		}
+	}
+
+	return total + jwksDeadlineSlack
 }
 
 // KeyFunc returns cached signing keys when fresh, refreshes when the TTL has expired,
