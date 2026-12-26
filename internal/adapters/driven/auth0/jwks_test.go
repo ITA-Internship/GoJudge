@@ -10,7 +10,6 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -52,16 +51,16 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type fakeOIDCServer struct {
-	baseURL     string
-	client      *http.Client
-	mu          sync.RWMutex
-	keys        []jwksKeyEntry
-	failJWKS    bool
-	jwksDelay   time.Duration
-	jwksGate    func(context.Context) error
-	jwksHits    atomic.Int32
-	discHits    atomic.Int32
-	remaining50 atomic.Int32
+	baseURL      string
+	client       *http.Client
+	mu           sync.RWMutex
+	keys         []jwksKeyEntry
+	failJWKS     bool
+	jwksGate     func(context.Context) error
+	jwksPostGate func(context.Context) error
+	jwksHits     atomic.Int32
+	discHits     atomic.Int32
+	remaining50  atomic.Int32
 }
 
 func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
@@ -112,7 +111,6 @@ func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 			if req.URL.Path == "/.well-known/jwks.json" {
 				f.mu.RLock()
-				delay := f.jwksDelay
 				gate := f.jwksGate
 				f.mu.RUnlock()
 				if gate != nil {
@@ -120,19 +118,22 @@ func newFakeOIDCServer(t *testing.T, initial ...jwksKeyEntry) *fakeOIDCServer {
 						return nil, err
 					}
 				}
-				if delay > 0 {
-					timer := time.NewTimer(delay)
-					select {
-					case <-timer.C:
-					case <-req.Context().Done():
-						timer.Stop()
-						return nil, req.Context().Err()
-					}
-				}
 			}
 
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
+
+			if req.URL.Path == "/.well-known/jwks.json" {
+				f.mu.RLock()
+				postGate := f.jwksPostGate
+				f.mu.RUnlock()
+				if postGate != nil {
+					if err := postGate(req.Context()); err != nil {
+						return nil, err
+					}
+				}
+			}
+
 			resp := rec.Result()
 			resp.Request = req
 			return resp, nil
@@ -166,16 +167,16 @@ func (f *fakeOIDCServer) setTransientFailures(n int32) {
 	f.remaining50.Store(n)
 }
 
-func (f *fakeOIDCServer) setDelay(d time.Duration) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.jwksDelay = d
-}
-
 func (f *fakeOIDCServer) setJWKSGate(gate func(context.Context) error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.jwksGate = gate
+}
+
+func (f *fakeOIDCServer) setJWKSPostGate(gate func(context.Context) error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.jwksPostGate = gate
 }
 
 func rsaPublicJWK(kid string, pub *rsa.PublicKey) map[string]any {
@@ -380,7 +381,10 @@ func TestJWKSProvider_RetriesTransientFailures(t *testing.T) {
 func TestJWKSProvider_FetchTimeout(t *testing.T) {
 	key1 := generateTestKey(t)
 	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
-	oidc.setDelay(200 * time.Millisecond)
+	oidc.setJWKSGate(func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
 
 	cfg := DefaultConfig(oidc.issuer(), testAudience)
 	cfg.JWKSFetchTimeout = 30 * time.Millisecond
@@ -395,8 +399,95 @@ func TestJWKSProvider_FetchTimeout(t *testing.T) {
 	}
 
 	_, err = provider.KeyFunc(context.Background())
-	if !errors.Is(err, auth.ErrJWKSUnavailable) {
-		t.Fatalf("err = %v, want ErrJWKSUnavailable on slow JWKS endpoint", err)
+	if !errors.Is(err, auth.ErrJWKSUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err = %v, want ErrJWKSUnavailable wrapping context.DeadlineExceeded", err)
+	}
+}
+
+func TestJWKSProvider_SharedFetchTimeoutHonoursRetries(t *testing.T) {
+	t.Run("derived deadline covers configured attempts and worst-case backoff", func(t *testing.T) {
+		cfg := DefaultConfig(testIssuer, testAudience)
+		provider, err := NewJWKSProvider(cfg)
+		if err != nil {
+			t.Fatalf("NewJWKSProvider: %v", err)
+		}
+
+		// Default: 4 attempts x 5s + max jittered backoff (150ms + 225ms + 337.5ms) + slack.
+		minExpected := time.Duration(cfg.JWKSMaxRetries+1)*cfg.JWKSFetchTimeout + 712*time.Millisecond
+		got := provider.sharedFetchTimeout()
+		if got < minExpected {
+			t.Fatalf("sharedFetchTimeout() = %v, want >= %v", got, minExpected)
+		}
+	})
+
+	t.Run("all configured retry attempts execute when each attempt times out", func(t *testing.T) {
+		key1 := generateTestKey(t)
+		oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+		var attempts atomic.Int32
+		oidc.setJWKSGate(func(ctx context.Context) error {
+			attempts.Add(1)
+			<-ctx.Done()
+			return ctx.Err()
+		})
+
+		cfg := DefaultConfig(oidc.issuer(), testAudience)
+		cfg.JWKSFetchTimeout = 25 * time.Millisecond
+		cfg.JWKSMaxRetries = 3
+
+		provider, err := NewJWKSProvider(cfg,
+			WithHTTPClient(oidc.httpClient()),
+			WithRetryDelay(5*time.Millisecond),
+		)
+		if err != nil {
+			t.Fatalf("NewJWKSProvider: %v", err)
+		}
+
+		_, err = provider.KeyFunc(context.Background())
+		if !errors.Is(err, auth.ErrJWKSUnavailable) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("err = %v, want ErrJWKSUnavailable wrapping context.DeadlineExceeded", err)
+		}
+		if got := attempts.Load(); got != 4 {
+			t.Fatalf("timeout attempts = %d, want 4 (1 initial + 3 retries)", got)
+		}
+	})
+}
+
+func TestJWKSProvider_BadSignatureForKnownKidDoesNotRefresh(t *testing.T) {
+	key1 := generateTestKey(t)
+	wrongKey := generateTestKey(t)
+	oidc := newFakeOIDCServer(t, jwksKeyEntry{kid: "key-1", key: key1})
+
+	cfg := DefaultConfig(oidc.issuer(), testAudience)
+	cfg.JWKSMaxRetries = 0
+	provider, err := NewJWKSProvider(cfg,
+		WithHTTPClient(oidc.httpClient()),
+		WithRetryDelay(0),
+	)
+	if err != nil {
+		t.Fatalf("NewJWKSProvider: %v", err)
+	}
+
+	v, err := NewJWKSValidator(cfg, provider)
+	if err != nil {
+		t.Fatalf("NewJWKSValidator: %v", err)
+	}
+
+	validTok := signTokenWithKID(t, key1, "key-1", oidc.issuer(), time.Now())
+	if _, err := v.ValidateToken(context.Background(), validTok); err != nil {
+		t.Fatalf("initial validation failed: %v", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 1 {
+		t.Fatalf("initial jwks hits = %d, want 1", hits)
+	}
+
+	// Token claims a known kid ("key-1") but is signed with a different key.
+	forgedTok := signTokenWithKID(t, wrongKey, "key-1", oidc.issuer(), time.Now())
+	_, err = v.ValidateToken(context.Background(), forgedTok)
+	if !errors.Is(err, auth.ErrInvalidSignature) {
+		t.Fatalf("forged token err = %v, want ErrInvalidSignature", err)
+	}
+	if hits := oidc.jwksHits.Load(); hits != 1 {
+		t.Fatalf("jwks hits after bad signature on known kid = %d, want 1 (no refresh)", hits)
 	}
 }
 
@@ -865,7 +956,7 @@ func TestJWKSProvider_CancelledWaiterDoesNotCancelSharedFetch(t *testing.T) {
 
 	select {
 	case errA := <-errACh:
-		if !errors.Is(errA, auth.ErrJWKSUnavailable) || !strings.Contains(errA.Error(), context.Canceled.Error()) {
+		if !errors.Is(errA, auth.ErrJWKSUnavailable) || !errors.Is(errA, context.Canceled) {
 			close(releaseFetch)
 			t.Fatalf("cancelled caller err = %v, want ErrJWKSUnavailable wrapping context.Canceled", errA)
 		}
@@ -929,19 +1020,23 @@ func TestJWKSProvider_RefreshAndTTLExpiry(t *testing.T) {
 		t.Fatalf("initial validation failed: %v", err)
 	}
 
+	// Start a normal TTL-expired fetch while the IdP still serves pre-rotation [key-1],
+	// then pause its response in transit before keys rotate.
 	clock.Advance(cfg.JWKSCacheTTL + time.Minute)
-	oidc.setKeys(
-		jwksKeyEntry{kid: "key-1", key: key1},
-		jwksKeyEntry{kid: "key-2", key: key2},
-	)
-
-	fetchStarted := make(chan struct{})
-	releaseFetch := make(chan struct{})
-	var startOnce sync.Once
-	oidc.setJWKSGate(func(ctx context.Context) error {
-		startOnce.Do(func() { close(fetchStarted) })
+	preRotationServed := make(chan struct{})
+	releasePreRotation := make(chan struct{})
+	var holdOnce sync.Once
+	oidc.setJWKSPostGate(func(ctx context.Context) error {
+		held := false
+		holdOnce.Do(func() {
+			held = true
+			close(preRotationServed)
+		})
+		if !held {
+			return nil
+		}
 		select {
-		case <-releaseFetch:
+		case <-releasePreRotation:
 			return nil
 		case <-ctx.Done():
 			return ctx.Err()
@@ -955,62 +1050,71 @@ func TestJWKSProvider_RefreshAndTTLExpiry(t *testing.T) {
 	}()
 
 	select {
-	case <-fetchStarted:
+	case <-preRotationServed:
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for TTL-expired fetch to start")
+		t.Fatal("timed out waiting for pre-rotation normal fetch to read keys")
 	}
 
+	// Rotate keys on the IdP while the pre-rotation normal fetch is still in flight.
+	oidc.setKeys(
+		jwksKeyEntry{kid: "key-1", key: key1},
+		jwksKeyEntry{kid: "key-2", key: key2},
+	)
+
+	// Forced Refresh must run on its own singleflight key and return rotated keys immediately.
 	type refreshResult struct {
 		refreshed bool
 		err       error
 	}
-	refreshReady := make(chan struct{})
 	refreshDone := make(chan refreshResult, 1)
 	go func() {
-		close(refreshReady)
 		refreshed, err := provider.Refresh(context.Background())
 		refreshDone <- refreshResult{refreshed: refreshed, err: err}
 	}()
-	<-refreshReady
-	// Give Refresh time to attach to the in-flight singleflight group before releasing the fetch.
-	time.Sleep(25 * time.Millisecond)
 
-	close(releaseFetch)
+	select {
+	case res := <-refreshDone:
+		if res.err != nil || !res.refreshed {
+			close(releasePreRotation)
+			t.Fatalf("Refresh() = (%v, %v), want (true, nil)", res.refreshed, res.err)
+		}
+	case <-time.After(time.Second):
+		close(releasePreRotation)
+		t.Fatal("Refresh blocked on in-flight normal fetch instead of running independently")
+	}
 
+	// Release the slower pre-rotation fetch; it must succeed without overwriting the newer rotated cache.
+	close(releasePreRotation)
 	if err := <-keyFuncErrCh; err != nil {
 		t.Fatalf("TTL-expired KeyFunc err = %v, want nil", err)
 	}
-	res := <-refreshDone
-	if res.err != nil || !res.refreshed {
-		t.Fatalf("Refresh() = (%v, %v), want (true, nil)", res.refreshed, res.err)
-	}
-	if hits := oidc.jwksHits.Load(); hits != 2 {
-		t.Fatalf("jwks hits after shared TTL-expiry and Refresh = %d, want 2", hits)
+	if hits := oidc.jwksHits.Load(); hits != 3 {
+		t.Fatalf("jwks hits = %d, want 3 (1 warm + 1 normal fetch + 1 independent refresh)", hits)
 	}
 
-	oidc.setJWKSGate(nil)
+	oidc.setJWKSPostGate(nil)
 	tok2 := signTokenWithKID(t, key2, "key-2", oidc.issuer(), time.Now())
 	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
-		t.Fatalf("key-2 validation after shared fetch failed: %v", err)
+		t.Fatalf("key-2 validation failed after slower pre-rotation fetch completed: %v", err)
 	}
-	if hits := oidc.jwksHits.Load(); hits != 2 {
-		t.Fatalf("jwks hits after cached key-2 validation = %d, want 2", hits)
+	if hits := oidc.jwksHits.Load(); hits != 3 {
+		t.Fatalf("jwks hits after cached key-2 validation = %d, want 3", hits)
 	}
 
-	// Cache TTL must be measured from the shared fetch timestamp.
+	// Cache TTL must be measured from the rotated refresh timestamp.
 	clock.Advance(cfg.JWKSCacheTTL - time.Second)
 	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
 		t.Fatalf("validation just before refreshed TTL expiry failed: %v", err)
 	}
-	if hits := oidc.jwksHits.Load(); hits != 2 {
-		t.Fatalf("jwks hits before refreshed TTL expiry = %d, want 2", hits)
+	if hits := oidc.jwksHits.Load(); hits != 3 {
+		t.Fatalf("jwks hits before refreshed TTL expiry = %d, want 3", hits)
 	}
 
 	clock.Advance(2 * time.Second)
 	if _, err := v.ValidateToken(context.Background(), tok2); err != nil {
 		t.Fatalf("validation after refreshed TTL expiry failed: %v", err)
 	}
-	if hits := oidc.jwksHits.Load(); hits != 3 {
-		t.Fatalf("jwks hits after refreshed TTL expiry = %d, want 3", hits)
+	if hits := oidc.jwksHits.Load(); hits != 4 {
+		t.Fatalf("jwks hits after refreshed TTL expiry = %d, want 4", hits)
 	}
 }

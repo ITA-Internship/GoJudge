@@ -2,11 +2,13 @@ package auth0
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/auth0/go-jwt-middleware/v3/core"
 	"github.com/auth0/go-jwt-middleware/v3/validator"
 
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
@@ -116,28 +118,30 @@ func mapValidationError(err error) error {
 	if errors.Is(err, auth.ErrMissingSubject) {
 		return auth.ErrMissingSubject
 	}
-	msg := strings.ToLower(err.Error())
-	switch {
-	case strings.Contains(msg, `"exp"`) || strings.Contains(msg, "expired"):
-		return auth.ErrTokenExpired
-	case strings.Contains(msg, `"aud"`) || strings.Contains(msg, "audience"):
-		return auth.ErrInvalidAudience
-	case strings.Contains(msg, `"iss"`) || strings.Contains(msg, "issuer"):
-		return auth.ErrInvalidIssuer
-	case strings.Contains(msg, "signature") || strings.Contains(msg, "verification"):
-		return auth.ErrInvalidSignature
-	default:
-		return auth.ErrInvalidToken
+
+	var valErr *core.ValidationError
+	if errors.As(err, &valErr) {
+		switch valErr.Code {
+		case core.ErrorCodeTokenExpired:
+			return auth.ErrTokenExpired
+		case core.ErrorCodeInvalidAudience:
+			return auth.ErrInvalidAudience
+		case core.ErrorCodeInvalidIssuer:
+			return auth.ErrInvalidIssuer
+		case core.ErrorCodeInvalidSignature, core.ErrorCodeJWKSKeyNotFound:
+			return auth.ErrInvalidSignature
+		}
 	}
+
+	// JWKS verification failures wrap rsa.ErrVerification inside a generic validation error.
+	if errors.Is(err, rsa.ErrVerification) {
+		return auth.ErrInvalidSignature
+	}
+
+	return auth.ErrInvalidToken
 }
 
 func isUnknownKeyError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "verification") ||
-		strings.Contains(msg, "signature") ||
-		strings.Contains(msg, "key") ||
-		strings.Contains(msg, "kid")
+	var valErr *core.ValidationError
+	return errors.As(err, &valErr) && valErr.Code == core.ErrorCodeJWKSKeyNotFound
 }

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/auth0/go-jwt-middleware/v3/core"
+
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 	"github.com/ITA-Internship/GoJudge/internal/core/user"
 )
@@ -257,5 +259,56 @@ func TestValidator_JWKSUnavailable(t *testing.T) {
 	_, err := v.ValidateToken(context.Background(), token)
 	if !errors.Is(err, auth.ErrJWKSUnavailable) {
 		t.Fatalf("err = %v, want ErrJWKSUnavailable", err)
+	}
+}
+
+func TestValidator_TypedErrorClassification(t *testing.T) {
+	tests := []struct {
+		name           string
+		err            error
+		wantMapped     error
+		wantUnknownKey bool
+	}{
+		{
+			name:           "plain error mentioning keywords does not misclassify",
+			err:            errors.New("unexpected expired audience issuer signature key kid failure"),
+			wantMapped:     auth.ErrInvalidToken,
+			wantUnknownKey: false,
+		},
+		{
+			name:           "validation error with key not found triggers unknown-key refresh",
+			err:            core.NewValidationError(core.ErrorCodeJWKSKeyNotFound, "missing kid", nil),
+			wantMapped:     auth.ErrInvalidSignature,
+			wantUnknownKey: true,
+		},
+		{
+			name:           "validation error with invalid signature does not trigger unknown-key refresh",
+			err:            core.NewValidationError(core.ErrorCodeInvalidSignature, "bad sig", rsa.ErrVerification),
+			wantMapped:     auth.ErrInvalidSignature,
+			wantUnknownKey: false,
+		},
+		{
+			name:           "generic validation error wrapping rsa verification maps to invalid signature without refresh",
+			err:            core.NewValidationError(core.ErrorCodeTokenMalformed, "failed to verify", rsa.ErrVerification),
+			wantMapped:     auth.ErrInvalidSignature,
+			wantUnknownKey: false,
+		},
+		{
+			name:           "jwks fetch failure mentioning key does not trigger unknown-key refresh",
+			err:            core.NewValidationError(core.ErrorCodeJWKSFetchFailed, "key endpoint failed", auth.ErrJWKSUnavailable),
+			wantMapped:     auth.ErrJWKSUnavailable,
+			wantUnknownKey: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := mapValidationError(tc.err); !errors.Is(got, tc.wantMapped) {
+				t.Fatalf("mapValidationError(%v) = %v, want %v", tc.err, got, tc.wantMapped)
+			}
+			if got := isUnknownKeyError(tc.err); got != tc.wantUnknownKey {
+				t.Fatalf("isUnknownKeyError(%v) = %v, want %v", tc.err, got, tc.wantUnknownKey)
+			}
+		})
 	}
 }
