@@ -3,165 +3,120 @@
 package middleware_test
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
-	"fmt"
+	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/userbridge"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 	"github.com/ITA-Internship/GoJudge/internal/core/user"
+	"github.com/ITA-Internship/GoJudge/internal/observability"
+	"github.com/ITA-Internship/GoJudge/test/integration/testdb"
 )
 
-const testDBEnv = "TEST_DATABASE_URL"
+// subjectValidator accepts any token and returns a fixed subject, so that the
+// token and the subject can be looked for in the logs separately.
+type subjectValidator string
 
-// subjectValidator accepts any token and uses the token itself as the subject,
-// so a test chooses the caller by the Bearer value it sends.
-type subjectValidator struct{}
-
-func (subjectValidator) ValidateToken(_ context.Context, rawToken string) (user.IdentityClaims, error) {
-	return user.IdentityClaims{Subject: rawToken}, nil
+func (s subjectValidator) ValidateToken(context.Context, string) (user.IdentityClaims, error) {
+	return user.IdentityClaims{Subject: string(s)}, nil
 }
 
 // TestRequireRole_RoleFromPostgres checks SPEC-F01 FR-11/FR-12 end to end:
 // the role comes from PostgreSQL on every request, so promoting a user in the
-// database changes the next response without a new token.
+// database changes the next response without a new token. Each denial is logged
+// with the stored user ID and without the token (AC-19).
 func TestRequireRole_RoleFromPostgres(t *testing.T) {
-	pool := setupMigratedPool(t)
+	const (
+		token   = "secret-token"
+		subject = "auth0|integration-role-check"
+	)
+	pool := testdb.New(t)
 
-	svc, err := auth.NewService(subjectValidator{}, user.NewUserProvisioner(userbridge.New(postgres.NewUserRepository(pool))))
+	svc, err := auth.NewService(subjectValidator(subject), user.NewUserProvisioner(userbridge.New(postgres.NewUserRepository(pool))))
 	if err != nil {
 		t.Fatalf("create auth service: %v", err)
 	}
 
+	var logs bytes.Buffer
+	logger := observability.NewLogger(&logs, slog.LevelDebug)
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	logger := slog.New(slog.DiscardHandler)
 	handler := middleware.Authenticate(svc, logger)(middleware.RequireRole(logger, user.RoleAdministrator)(ok))
 
-	const subject = "auth0|integration-role-check"
 	call := func() int {
+		logs.Reset()
 		req := httptest.NewRequest(http.MethodGet, "/admin", nil)
-		req.Header.Set("Authorization", "Bearer "+subject)
+		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
 		return rec.Code
 	}
 
-	// First request provisions the user with the default learner role.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	// The first request provisions the user with the default learner role.
 	if got := call(); got != http.StatusForbidden {
 		t.Fatalf("new learner: status = %d, want %d", got, http.StatusForbidden)
 	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-	defer cancel()
-	tag, err := pool.Exec(ctx, `UPDATE users SET role = 'administrator' WHERE auth_subject = $1`, subject)
-	if err != nil {
-		t.Fatalf("promote user: %v", err)
+	var userID string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM users WHERE auth_subject = $1`, subject).Scan(&userID); err != nil {
+		t.Fatalf("read user ID: %v", err)
 	}
-	if tag.RowsAffected() != 1 {
-		t.Fatalf("promote user: %d rows updated, want 1", tag.RowsAffected())
+	assertDenialLogged(t, logs.String(), userID, token, subject)
+
+	setRole := func(role user.Role) {
+		t.Helper()
+		tag, err := pool.Exec(ctx, `UPDATE users SET role = $1 WHERE id = $2`, string(role), userID)
+		if err != nil {
+			t.Fatalf("set role %s: %v", role, err)
+		}
+		if tag.RowsAffected() != 1 {
+			t.Fatalf("set role %s: %d rows updated, want 1", role, tag.RowsAffected())
+		}
 	}
 
+	setRole(user.RoleAdministrator)
 	if got := call(); got != http.StatusOK {
 		t.Fatalf("promoted administrator: status = %d, want %d", got, http.StatusOK)
 	}
-
-	if _, err := pool.Exec(ctx, `UPDATE users SET role = 'learner' WHERE auth_subject = $1`, subject); err != nil {
-		t.Fatalf("demote user: %v", err)
+	if logs.Len() != 0 {
+		t.Errorf("allowed request was logged as a denial: %s", logs.String())
 	}
+
+	setRole(user.RoleLearner)
 	if got := call(); got != http.StatusForbidden {
 		t.Fatalf("demoted learner: status = %d, want %d", got, http.StatusForbidden)
 	}
+	assertDenialLogged(t, logs.String(), userID, token, subject)
 }
 
-// setupMigratedPool returns a pool on a fresh schema with all migrations
-// applied. The schema is dropped when the test ends.
-func setupMigratedPool(t *testing.T) *pgxpool.Pool {
+// assertDenialLogged expects exactly one log line: a role_not_allowed denial of
+// userID that contains none of secrets.
+func assertDenialLogged(t *testing.T, logs, userID string, secrets ...string) {
 	t.Helper()
 
-	baseDSN := strings.TrimSpace(os.Getenv(testDBEnv))
-	if baseDSN == "" {
-		t.Fatalf("%s environment variable is required for integration tests", testDBEnv)
+	var entry map[string]any
+	if err := json.Unmarshal([]byte(logs), &entry); err != nil {
+		t.Fatalf("want one JSON log line, got %q: %v", logs, err)
 	}
-	u, err := url.Parse(baseDSN)
-	if err != nil {
-		t.Fatalf("invalid %s: %v", testDBEnv, err)
+	if got := entry["reason_code"]; got != middleware.ReasonRoleNotAllowed {
+		t.Errorf("reason_code = %v, want %q", got, middleware.ReasonRoleNotAllowed)
 	}
-	if name := strings.TrimPrefix(u.Path, "/"); !strings.HasSuffix(name, "_test") {
-		t.Fatalf("refusing to run against database %q: name must end with \"_test\"", name)
+	if got := entry["user_id"]; got != userID {
+		t.Errorf("user_id = %v, want %q", got, userID)
 	}
-
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-
-	admin, err := postgres.NewPool(ctx, postgres.Config{DSN: baseDSN, MaxConns: 2, ConnectTimeout: 3 * time.Second})
-	if err != nil {
-		t.Fatalf("connect to test database: %v", err)
-	}
-	t.Cleanup(admin.Close)
-
-	var suffix [6]byte
-	if _, err := rand.Read(suffix[:]); err != nil {
-		t.Fatalf("generate schema suffix: %v", err)
-	}
-	schema := "test_authz_" + hex.EncodeToString(suffix[:])
-	quoted := pgx.Identifier{schema}.Sanitize()
-	if _, err := admin.Exec(ctx, fmt.Sprintf(`CREATE SCHEMA %s`, quoted)); err != nil {
-		t.Fatalf("create schema: %v", err)
-	}
-	t.Cleanup(func() {
-		dropCtx, dropCancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer dropCancel()
-		if _, err := admin.Exec(dropCtx, fmt.Sprintf(`DROP SCHEMA IF EXISTS %s CASCADE`, quoted)); err != nil {
-			t.Errorf("drop schema %s: %v", schema, err)
+	for _, secret := range secrets {
+		if strings.Contains(logs, secret) {
+			t.Errorf("log contains %q: %s", secret, logs)
 		}
-	})
-
-	q := u.Query()
-	q.Set("search_path", schema)
-	u.RawQuery = q.Encode()
-	dsn := u.String()
-
-	if err := postgres.Migrate(ctx, dsn, migrationsDir(t), "up", nil); err != nil {
-		t.Fatalf("apply migrations: %v", err)
-	}
-
-	pool, err := postgres.NewPool(ctx, postgres.Config{DSN: dsn, MaxConns: 4, ConnectTimeout: 3 * time.Second})
-	if err != nil {
-		t.Fatalf("connect to test schema: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	return pool
-}
-
-func migrationsDir(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("get working directory: %v", err)
-	}
-	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
-			return filepath.Join(dir, "migrations")
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatal("go.mod not found in any parent directory")
-		}
-		dir = parent
 	}
 }

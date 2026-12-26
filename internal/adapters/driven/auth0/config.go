@@ -18,13 +18,14 @@ const (
 
 // Config holds Auth0 JWT validation and JWKS caching settings.
 type Config struct {
-	Issuer           string
-	Audience         string
-	AllowedClockSkew time.Duration
-	JWKSCacheTTL     time.Duration
-	JWKSStaleGrace   time.Duration
-	JWKSFetchTimeout time.Duration
-	JWKSMaxRetries   int
+	Issuer                      string
+	Audience                    string
+	AllowedClockSkew            time.Duration
+	JWKSCacheTTL                time.Duration
+	JWKSStaleGrace              time.Duration
+	JWKSFetchTimeout            time.Duration
+	JWKSMaxRetries              int
+	AllowInsecureHTTPForTesting bool
 }
 
 // DefaultConfig returns a Config populated with standard defaults for the given issuer and audience.
@@ -49,8 +50,12 @@ func (c Config) Validate() error {
 	if err != nil {
 		return fmt.Errorf("auth0: invalid issuer URL: %w", err)
 	}
-	if (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
-		return errors.New("auth0: issuer must be an http or https URL with a host")
+	schemeAllowed := u.Scheme == "https" || (c.AllowInsecureHTTPForTesting && u.Scheme == "http")
+	if !schemeAllowed || u.Host == "" {
+		return errors.New("auth0: issuer must be an https URL with a host")
+	}
+	if !strings.HasSuffix(c.Issuer, "/") {
+		return errors.New("auth0: issuer must end with a trailing slash")
 	}
 	if strings.TrimSpace(c.Audience) == "" {
 		return errors.New("auth0: audience is required")

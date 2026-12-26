@@ -18,13 +18,38 @@ func TestConfigValidate(t *testing.T) {
 			wantErr: false,
 		},
 		{
-			name: "valid http issuer and zero skew/retries",
+			name: "valid https issuer and zero skew/retries",
 			mutate: func(c *Config) {
-				c.Issuer = "http://localhost:8080"
 				c.AllowedClockSkew = 0
 				c.JWKSMaxRetries = 0
 			},
 			wantErr: false,
+		},
+		{
+			name: "valid http issuer with testing opt-in",
+			mutate: func(c *Config) {
+				c.Issuer = "http://localhost:8080/"
+				c.AllowInsecureHTTPForTesting = true
+			},
+			wantErr: false,
+		},
+		{
+			name:    "http issuer rejected by default",
+			mutate:  func(c *Config) { c.Issuer = "http://localhost:8080/" },
+			wantErr: true,
+		},
+		{
+			name:    "https issuer missing trailing slash",
+			mutate:  func(c *Config) { c.Issuer = "https://example.us.auth0.com" },
+			wantErr: true,
+		},
+		{
+			name: "http issuer missing trailing slash even with testing opt-in",
+			mutate: func(c *Config) {
+				c.Issuer = "http://localhost:8080"
+				c.AllowInsecureHTTPForTesting = true
+			},
+			wantErr: true,
 		},
 		{
 			name:    "empty issuer",
@@ -38,12 +63,20 @@ func TestConfigValidate(t *testing.T) {
 		},
 		{
 			name:    "unsupported issuer scheme",
-			mutate:  func(c *Config) { c.Issuer = "ftp://example.com" },
+			mutate:  func(c *Config) { c.Issuer = "ftp://example.com/" },
+			wantErr: true,
+		},
+		{
+			name: "unsupported issuer scheme even with testing opt-in",
+			mutate: func(c *Config) {
+				c.Issuer = "ftp://example.com/"
+				c.AllowInsecureHTTPForTesting = true
+			},
 			wantErr: true,
 		},
 		{
 			name:    "issuer missing host",
-			mutate:  func(c *Config) { c.Issuer = "https://" },
+			mutate:  func(c *Config) { c.Issuer = "https:///" },
 			wantErr: true,
 		},
 		{
