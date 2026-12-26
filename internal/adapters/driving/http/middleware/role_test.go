@@ -2,7 +2,7 @@ package middleware
 
 import (
 	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -29,6 +29,7 @@ func TestRequireRole(t *testing.T) {
 		target     string
 		wantStatus int
 		wantCode   string // "" when the request is allowed
+		wantMsg    string
 		wantReason string
 		wantLevel  string
 	}{
@@ -36,23 +37,23 @@ func TestRequireRole(t *testing.T) {
 		{name: "learner allowed by two roles", allowed: bothRoles, caller: learner, target: "/test", wantStatus: http.StatusOK},
 		{
 			name: "learner denied", allowed: adminOnly, caller: learner, target: "/test",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantMsg: httperr.MessageForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "role in query is ignored", allowed: adminOnly, caller: learner, target: "/test?role=administrator",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantMsg: httperr.MessageForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "user with unknown role denied", allowed: bothRoles, caller: &user.User{ID: "x-1", Role: "admin"}, target: "/test",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantMsg: httperr.MessageForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "user without ID denied", allowed: adminOnly, caller: &user.User{Role: user.RoleLearner}, target: "/test",
-			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
+			wantStatus: http.StatusForbidden, wantCode: httperr.CodeForbidden, wantMsg: httperr.MessageForbidden, wantReason: ReasonRoleNotAllowed, wantLevel: "WARN",
 		},
 		{
 			name: "no user", allowed: adminOnly, target: "/test",
-			wantStatus: http.StatusUnauthorized, wantCode: httperr.CodeUnauthorized, wantReason: ReasonNoAuthenticatedUser, wantLevel: "ERROR",
+			wantStatus: http.StatusUnauthorized, wantCode: httperr.CodeUnauthorized, wantMsg: httperr.MessageAuthenticationRequired, wantReason: ReasonNoAuthenticatedUser, wantLevel: "ERROR",
 		},
 	}
 
@@ -102,6 +103,9 @@ func TestRequireRole(t *testing.T) {
 			}
 			if body.Error.Code != tt.wantCode {
 				t.Errorf("error code = %q, want %q", body.Error.Code, tt.wantCode)
+			}
+			if body.Error.Message != tt.wantMsg {
+				t.Errorf("error message = %q, want %q", body.Error.Message, tt.wantMsg)
 			}
 
 			entry := decodeSingleLogLine(t, logBuf.String())
