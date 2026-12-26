@@ -130,10 +130,13 @@ Frontend lives in [`web/`](web/). It needs Node.js; the version is in [`web/.nvm
 
 ```bash
 cd web
+cp .env.example .env.local # fill in public Auth0 SPA settings (git-ignored)
 npm ci # install the exact versions from package-lock.json
 npm run build # type-check and build into web/dist/
-npm run dev # optional: start the server
+npm run dev # optional: start the server (proxies /api/ to http://localhost:8080)
 ```
+
+For local sign-in with Auth0, see [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) for the SPA, API, and environment variable setup.
 
 ## Development Workflow
 
@@ -193,6 +196,7 @@ The command fails on malformed YAML, an invalid OpenAPI structure or an unresolv
 | [.github/pull_request_template.md](.github/pull_request_template.md) | Pull request template |
 | [docs/architecture/logging.md](docs/architecture/logging.md) | Structured logging, request IDs and middleware order |
 | [docs/architecture/http-server.md](docs/architecture/http-server.md) | HTTP server configuration, health endpoints and shutdown |
+| [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) | Local Auth0 development setup for the web SPA and Go API |
 
 ## Project Status
 
