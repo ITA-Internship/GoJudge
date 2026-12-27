@@ -64,7 +64,6 @@ func isCheckViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == sqlStateCheckViolation
 }
 
-
 // isUniqueViolation reports whether err violates the named unique constraint
 // or unique index.
 func isUniqueViolation(err error, constraint string) bool {
