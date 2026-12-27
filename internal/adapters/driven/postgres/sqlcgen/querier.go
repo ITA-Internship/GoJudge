@@ -11,6 +11,9 @@ import (
 )
 
 type Querier interface {
+	// Checks that the problem is published and inserts in one statement (SPEC-F06
+	// FR-03, FR-05). No row is returned when the problem is missing or a draft.
+	CreateSubmission(ctx context.Context, arg CreateSubmissionParams) (CreateSubmissionRow, error)
 	GetUserByAuthSubject(ctx context.Context, authSubject string) (GetUserByAuthSubjectRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	InsertProblem(ctx context.Context, arg InsertProblemParams) (InsertProblemRow, error)

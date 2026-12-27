@@ -14,7 +14,8 @@ import (
 // SQLSTATE values and classes used to classify errors
 // (https://www.postgresql.org/docs/current/errcodes-appendix.html).
 const (
-	sqlStateCheckViolation = "23514"
+	sqlStateCheckViolation  = "23514"
+	sqlStateUniqueViolation = "23505"
 
 	sqlClassConnectionException   = "08"
 	sqlClassInsufficientResources = "53"
@@ -61,4 +62,14 @@ func isUnavailable(err error) bool {
 func isCheckViolation(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == sqlStateCheckViolation
+}
+
+
+// isUniqueViolation reports whether err violates the named unique constraint
+// or unique index.
+func isUniqueViolation(err error, constraint string) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) &&
+		pgErr.Code == sqlStateUniqueViolation &&
+		pgErr.ConstraintName == constraint
 }
