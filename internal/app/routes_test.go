@@ -81,8 +81,8 @@ func TestPublicRoutes(t *testing.T) {
 		}
 		public = append(public, rt.String())
 
-		if got := anonymousStatus(r, rt); got == http.StatusUnauthorized {
-			t.Errorf("public route %s answered 401", rt)
+		if got := anonymousStatus(r, rt); got == http.StatusUnauthorized || got == http.StatusForbidden {
+			t.Errorf("public route %s answered %d", rt, got)
 		}
 	}
 
