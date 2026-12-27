@@ -9,8 +9,10 @@ import { CATALOGUE_PATH, EDITOR_PREVIEW_PATH, PROBLEM_PATH } from './routing/pat
 // catalogue stays fast (SPEC-F02 NFR-03).
 const EditorPreviewPage = lazy(() => import('./fixtures/EditorPreviewPage'))
 
-// Fixtures are used only by `npm run dev:fixtures`. In a build the condition is
-// always false, so the fixtures are left out of the bundle.
+// The catalogue fixtures are used only by `npm run dev:fixtures`. In a build the
+// condition is always false, so they are left out of the bundle. Only the
+// catalogue fixtures are excluded: /editor-preview is a public route in every
+// build, and its page renders fixtures/problems there too.
 const fixtures = import.meta.env.MODE === 'fixtures' ? import('./fixtures/catalogue') : null
 const loadFromFixtures: LoadCataloguePage = async (query, signal) => {
   const { createDevLoader } = await fixtures!

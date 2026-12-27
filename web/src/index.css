@@ -544,6 +544,27 @@ a.brand:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.catalogue-table tbody tr:hover {
+  background: var(--surface-2);
+}
+
+/* Links are underlined on hover only. Keyboard focus keeps the outline of
+   .catalogue a:focus-visible and gets the underline as well. */
+.catalogue-table a {
+  text-decoration: none;
+}
+
+.catalogue-table a:hover,
+.catalogue-table a:focus-visible {
+  text-decoration: underline;
+}
+
+/* Difficulty column: digits of equal width, so ratings line up. */
+.catalogue-table td:nth-child(2) {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
 .catalogue-table th:not(:first-child),
 .catalogue-table td:not(:first-child) {
   width: 120px;

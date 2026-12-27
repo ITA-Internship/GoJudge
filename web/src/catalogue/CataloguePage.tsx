@@ -10,8 +10,17 @@ import {
 import { difficultyLabel } from './difficulty'
 import { problemPath } from '../routing/paths'
 
-/** SPEC-F02 FR-11: the server rejects a longer search. */
+/** SPEC-F02 FR-11: the server rejects a search longer than this after trimming. */
 const MAX_QUERY_LENGTH = 100
+
+/**
+ * Applies the FR-11 limit to the trimmed text: leading spaces are kept as typed
+ * and not counted, so pasting "   term" never cuts the end of the term.
+ */
+function limitQuery(value: string): string {
+  const leading = value.length - value.trimStart().length
+  return value.slice(0, leading + MAX_QUERY_LENGTH)
+}
 
 /** One request. A new object is created for every run, so it also identifies the run. */
 interface ListRequest {
@@ -86,9 +95,8 @@ export function CataloguePage({ loadPage, timeoutMs = CATALOGUE_TIMEOUT_MS }: Ca
           type="search"
           aria-label="Search by title"
           placeholder="Search by title"
-          maxLength={MAX_QUERY_LENGTH}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => setInput(limitQuery(e.target.value))}
         />
         <button type="submit">Search</button>
         {(input !== '' || request.q !== '') && (

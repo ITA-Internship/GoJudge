@@ -174,10 +174,27 @@ describe('CataloguePage', () => {
     expect(loadPage).toHaveBeenLastCalledWith({ q: 'two sum', pageToken: '' }, expect.any(AbortSignal))
   })
 
-  it('FR-11: limits the search to 100 characters', async () => {
-    renderPage(<CataloguePage loadPage={createFixtureLoader([])} />)
-    expect(searchBox()).toHaveAttribute('maxlength', '100')
+  it('FR-11: leading spaces do not count towards the 100-character limit', async () => {
+    const loadPage = vi.fn<LoadCataloguePage>(createFixtureLoader([]))
+    renderPage(<CataloguePage loadPage={loadPage} />)
     await screen.findByText(EMPTY_MESSAGE)
+
+    const term = 'a'.repeat(100)
+    await userEvent.click(searchBox())
+    await userEvent.paste(`     ${term}`)
+    await userEvent.click(button('Search'))
+    expect(loadPage).toHaveBeenLastCalledWith({ q: term, pageToken: '' }, expect.any(AbortSignal))
+  })
+
+  it('FR-11: limits the trimmed search to 100 characters', async () => {
+    const loadPage = vi.fn<LoadCataloguePage>(createFixtureLoader([]))
+    renderPage(<CataloguePage loadPage={loadPage} />)
+    await screen.findByText(EMPTY_MESSAGE)
+
+    await userEvent.click(searchBox())
+    await userEvent.paste(`  ${'b'.repeat(120)}`)
+    await userEvent.click(button('Search'))
+    expect(loadPage).toHaveBeenLastCalledWith({ q: 'b'.repeat(100), pageToken: '' }, expect.any(AbortSignal))
   })
 
   it('never shows a late answer of an earlier search', async () => {

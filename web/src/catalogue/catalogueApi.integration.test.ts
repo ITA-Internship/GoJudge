@@ -6,7 +6,10 @@ import type { CatalogueEntry } from './catalogueData'
 // Issue S4-03 AC-05: the client against the real F02-02 endpoint. It runs only
 // when VITE_TEST_API_URL is set, for example http://localhost:8080, and needs at
 // least one published problem in the database.
+// Set VITE_TEST_PROBLEM_COUNT to the number of published problems in the database
+// as well: only a known total shows that no page was missed.
 const apiUrl: string | undefined = import.meta.env.VITE_TEST_API_URL
+const expectedCount: string | undefined = import.meta.env.VITE_TEST_PROBLEM_COUNT
 
 describe.skipIf(!apiUrl)('catalogue API integration', () => {
   const load = createApiLoader(apiUrl)
@@ -21,9 +24,14 @@ describe.skipIf(!apiUrl)('catalogue API integration', () => {
       pageToken = page.nextPageToken
     } while (pageToken !== '')
 
+    const uniqueIds = new Set(all.map((p) => p.id))
     expect(all.length).toBeGreaterThan(0)
-    expect(new Set(all.map((p) => p.id)).size).toBe(all.length)
+    expect(uniqueIds.size).toBe(all.length)
     expect(all.every((p) => p.solvedState === 'unknown')).toBe(true)
+    if (expectedCount) {
+      expect(expectedCount, 'VITE_TEST_PROBLEM_COUNT must be a whole number').toMatch(/^\d+$/)
+      expect(uniqueIds.size).toBe(Number(expectedCount))
+    }
   })
 
   it('finds a problem by its title, and nothing for an unknown word', async () => {
