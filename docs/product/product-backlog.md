@@ -372,7 +372,7 @@ The spikes test these decisions. They stay **Provisional** until the spike repor
 |----|----------|--------|-----------|----------------|
 | DEC-05 | Concurrency target of at least two concurrent submissions | Proposed | Sprint 6 | TST-03 evidence in staging |
 | DEC-07 | Hosting: GKE or VM-hosted k3s | Open | Start of Sprint 4 (14 Dec 2026) | SPK-04 report, MA-04 |
-| DEC-08 | Execution isolation mechanism | Open | Start of Sprint 4 (14 Dec 2026, MA-03) | SPK-01 and SPK-05 reports |
+| DEC-08 | Execution isolation mechanism | Approved | Start of Sprint 4 (14 Dec 2026, MA-03) | SPK-01 and SPK-05 reports |
 | DEC-09 | Problem packaging and test visibility rules | Open | Draft in Sprint 1, final in Sprint 2 | Product input from the mentor; the proposal says "finalised during architecture design" and it is not in its §12 table |
 | DEC-10 | Run-samples uses the same isolated execution path as submit | Assumption | Sprint 4 | SPK-01 result and SPEC-F05. Must be confirmed; security-sensitive. |
 | DEC-11 | Database migration tool | Open | Sprint 2 | Engineering ADR. No spike needed. Not in the proposal. |

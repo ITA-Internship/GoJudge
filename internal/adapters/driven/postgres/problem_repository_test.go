@@ -105,7 +105,7 @@ func TestProblemRepository_ListPublished(t *testing.T) {
 				}
 			}
 
-			got, err := repo.ListPublished(ctx)
+			got, err := repo.ListPublished(ctx, nil, 100)
 			if err != nil {
 				t.Fatalf("ListPublished failed: %v", err)
 			}
@@ -221,7 +221,7 @@ func TestProblemRepository_DatabaseFailurePropagation(t *testing.T) {
 	repo := postgres.NewProblemRepository(pool)
 	pool.Close()
 
-	if _, err := repo.ListPublished(ctx); err == nil {
+	if _, err := repo.ListPublished(ctx, nil, 100); err == nil {
 		t.Fatal("expected explicit error from ListPublished when DB is down, got nil")
 	}
 }

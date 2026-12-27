@@ -3,16 +3,33 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
+import { AuthContext } from './auth/AuthContext'
+import type { AuthContextValue } from './auth/types'
+import type { GoEditorProps } from './editor/GoEditor'
 import { SEARCH_FIXTURES } from './fixtures/catalogue'
 
-// Monaco does not run in jsdom; the editor page has its own tests.
-vi.mock('./fixtures/EditorPreviewPage', () => ({ default: () => <p>editor preview</p> }))
+// Monaco does not run in jsdom; the editor itself has its own tests.
+vi.mock('./editor/GoEditor', () => ({
+  GoEditor: ({ problemId, initialValue }: GoEditorProps) => (
+    <textarea aria-label={`editor ${problemId}`} defaultValue={initialValue} />
+  ),
+}))
+
+const signedOut: AuthContextValue = {
+  state: { status: 'signed-out', authError: null },
+  signIn: async () => {},
+  signUp: async () => {},
+  signOut: async () => {},
+  retryProfile: () => {},
+}
 
 function renderApp(path = '/') {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <App />
-    </MemoryRouter>,
+    <AuthContext.Provider value={signedOut}>
+      <MemoryRouter initialEntries={[path]}>
+        <App />
+      </MemoryRouter>
+    </AuthContext.Provider>,
   )
 }
 
@@ -32,6 +49,13 @@ describe('App', () => {
     renderApp()
     expect(await screen.findByRole('link', { name: 'Two Sum' })).toBeInTheDocument()
     expect(fetch).toHaveBeenCalledWith('/api/v1/problems', expect.anything())
+  })
+
+  it('shows the auth controls in the catalogue top bar while signed out (SPEC-F02 FR-07)', async () => {
+    renderApp()
+    expect(screen.getByRole('group', { name: 'Account' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
+    expect(await screen.findByRole('link', { name: 'Two Sum' })).toBeInTheDocument()
   })
 
   it('opens the problem page from a catalogue link and returns to the catalogue', async () => {
@@ -55,7 +79,7 @@ describe('App', () => {
 
   it('keeps the editor preview and reports an unknown address', async () => {
     const preview = renderApp('/editor-preview')
-    expect(await screen.findByText('editor preview')).toBeInTheDocument()
+    expect(await screen.findByLabelText('editor two-sum')).toBeInTheDocument()
     preview.unmount()
 
     renderApp('/unknown')
@@ -65,5 +89,14 @@ describe('App', () => {
   it('does not match an address with an extra segment as a problem', () => {
     renderApp('/problems/a/b')
     expect(screen.getByText('Page not found.')).toBeInTheDocument()
+  })
+
+  it('renders auth controls in the top bar alongside the editor workspace', async () => {
+    renderApp('/editor-preview')
+
+    // The editor page is loaded lazily, so its top bar appears after the import.
+    expect(await screen.findByLabelText('editor two-sum')).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Account' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
   })
 })

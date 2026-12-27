@@ -11,10 +11,43 @@ import (
 	"github.com/google/uuid"
 )
 
+const insertProblem = `-- name: InsertProblem :one
+INSERT INTO problems (title, difficulty, status)
+VALUES ($1, $2, $3)
+RETURNING id, title, difficulty, status
+`
+
+type InsertProblemParams struct {
+	Title      string
+	Difficulty int32
+	Status     string
+}
+
+type InsertProblemRow struct {
+	ID         uuid.UUID
+	Title      string
+	Difficulty int32
+	Status     string
+}
+
+func (q *Queries) InsertProblem(ctx context.Context, arg InsertProblemParams) (InsertProblemRow, error) {
+	row := q.db.QueryRow(ctx, insertProblem, arg.Title, arg.Difficulty, arg.Status)
+	var i InsertProblemRow
+	err := row.Scan(
+		&i.ID,
+		&i.Title,
+		&i.Difficulty,
+		&i.Status,
+	)
+	return i, err
+}
+
 const listPublishedProblems = `-- name: ListPublishedProblems :many
-SELECT id, title, difficulty 
-FROM problems 
+SELECT id, title, difficulty
+FROM problems
 WHERE status = 'published'
+ORDER BY difficulty, title, id
+LIMIT $1
 `
 
 type ListPublishedProblemsRow struct {
@@ -23,8 +56,9 @@ type ListPublishedProblemsRow struct {
 	Difficulty int32
 }
 
-func (q *Queries) ListPublishedProblems(ctx context.Context) ([]ListPublishedProblemsRow, error) {
-	rows, err := q.db.Query(ctx, listPublishedProblems)
+// First catalogue page: SPEC-F02 FR-01, FR-08.
+func (q *Queries) ListPublishedProblems(ctx context.Context, rowLimit int32) ([]ListPublishedProblemsRow, error) {
+	rows, err := q.db.Query(ctx, listPublishedProblems, rowLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -32,6 +66,54 @@ func (q *Queries) ListPublishedProblems(ctx context.Context) ([]ListPublishedPro
 	items := []ListPublishedProblemsRow{}
 	for rows.Next() {
 		var i ListPublishedProblemsRow
+		if err := rows.Scan(&i.ID, &i.Title, &i.Difficulty); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPublishedProblemsAfter = `-- name: ListPublishedProblemsAfter :many
+SELECT id, title, difficulty
+FROM problems
+WHERE status = 'published'
+  AND (difficulty, title, id) > ($1::integer, $2::text, $3::uuid)
+ORDER BY difficulty, title, id
+LIMIT $4
+`
+
+type ListPublishedProblemsAfterParams struct {
+	AfterDifficulty int32
+	AfterTitle      string
+	AfterID         uuid.UUID
+	RowLimit        int32
+}
+
+type ListPublishedProblemsAfterRow struct {
+	ID         uuid.UUID
+	Title      string
+	Difficulty int32
+}
+
+// Next catalogue page, strictly after the keyset cursor: SPEC-F02 FR-08, FR-09.
+func (q *Queries) ListPublishedProblemsAfter(ctx context.Context, arg ListPublishedProblemsAfterParams) ([]ListPublishedProblemsAfterRow, error) {
+	rows, err := q.db.Query(ctx, listPublishedProblemsAfter,
+		arg.AfterDifficulty,
+		arg.AfterTitle,
+		arg.AfterID,
+		arg.RowLimit,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPublishedProblemsAfterRow{}
+	for rows.Next() {
+		var i ListPublishedProblemsAfterRow
 		if err := rows.Scan(&i.ID, &i.Title, &i.Difficulty); err != nil {
 			return nil, err
 		}

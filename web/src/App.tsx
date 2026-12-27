@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react'
 import { Link, Outlet, Route, Routes } from 'react-router'
+import { AuthControls } from './auth/AuthControls'
 import { CataloguePage } from './catalogue/CataloguePage'
 import { createApiLoader } from './catalogue/catalogueApi'
 import type { LoadCataloguePage } from './catalogue/catalogueData'
@@ -51,6 +52,10 @@ function PageLayout() {
           </span>
           <span className="brand-name">GoJudge</span>
         </Link>
+        <div className="topbar-actions">
+          {/* Sign-in is optional here: the catalogue is public (SPEC-F02 FR-07). */}
+          <AuthControls />
+        </div>
       </header>
       <Outlet />
     </div>
