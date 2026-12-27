@@ -91,7 +91,7 @@ func TestProblemRepository_ListPublished(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
-			if _, err := pool.Exec(ctx, `TRUNCATE TABLE problems`); err != nil {
+			if _, err := pool.Exec(ctx, `TRUNCATE TABLE problems CASCADE`); err != nil {
 				t.Fatalf("truncate problems: %v", err)
 			}
 
