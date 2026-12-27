@@ -24,6 +24,9 @@ func TestPodSpec(t *testing.T) {
 	if got := pod.Containers[0].Image; got != c.Image {
 		t.Errorf("Image = %q, want %q", got, c.Image)
 	}
+	if got := pod.Containers[0].ImagePullPolicy; got != corev1.PullIfNotPresent {
+		t.Errorf("ImagePullPolicy = %q, want %q", got, corev1.PullIfNotPresent)
+	}
 
 	res := pod.Containers[0].Resources
 
@@ -65,6 +68,9 @@ func TestPodSpec_Security(t *testing.T) {
 
 	if pod.AutomountServiceAccountToken == nil || *pod.AutomountServiceAccountToken {
 		t.Error("service account token must not be mounted")
+	}
+	if pod.EnableServiceLinks == nil || *pod.EnableServiceLinks {
+		t.Error("service links must be disabled")
 	}
 
 	// Pod level
