@@ -37,6 +37,20 @@ type Submission struct {
 	UpdatedAt  time.Time
 }
 
+type SubmissionOutbox struct {
+	ID           uuid.UUID
+	SubmissionID uuid.UUID
+	ProblemID    uuid.UUID
+	UserID       uuid.UUID
+	SubmittedAt  time.Time
+	Status       string
+	Attempts     int32
+	NextRetryAt  time.Time
+	LastError    *string
+	CreatedAt    time.Time
+	PublishedAt  *time.Time
+}
+
 type User struct {
 	ID          uuid.UUID
 	AuthSubject string

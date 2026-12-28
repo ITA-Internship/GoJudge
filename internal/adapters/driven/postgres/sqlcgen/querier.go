@@ -11,9 +11,11 @@ import (
 )
 
 type Querier interface {
+	ClaimPendingOutboxEvents(ctx context.Context, arg ClaimPendingOutboxEventsParams) ([]ClaimPendingOutboxEventsRow, error)
 	// Checks that the problem is published and inserts in one statement (SPEC-F06
 	// FR-03, FR-05). No row is returned when the problem is missing or a draft.
 	CreateSubmission(ctx context.Context, arg CreateSubmissionParams) (CreateSubmissionRow, error)
+	EnqueueOutboxEvent(ctx context.Context, arg EnqueueOutboxEventParams) error
 	GetUserByAuthSubject(ctx context.Context, authSubject string) (GetUserByAuthSubjectRow, error)
 	GetUserByID(ctx context.Context, id uuid.UUID) (GetUserByIDRow, error)
 	InsertProblem(ctx context.Context, arg InsertProblemParams) (InsertProblemRow, error)
@@ -22,6 +24,9 @@ type Querier interface {
 	ListPublishedProblems(ctx context.Context, rowLimit int32) ([]ListPublishedProblemsRow, error)
 	// Next catalogue page, strictly after the keyset cursor: SPEC-F02 FR-08, FR-09.
 	ListPublishedProblemsAfter(ctx context.Context, arg ListPublishedProblemsAfterParams) ([]ListPublishedProblemsAfterRow, error)
+	MarkOutboxFailed(ctx context.Context, arg MarkOutboxFailedParams) error
+	MarkOutboxPublished(ctx context.Context, arg MarkOutboxPublishedParams) error
+	MarkOutboxRetry(ctx context.Context, arg MarkOutboxRetryParams) error
 	RefreshUserProfile(ctx context.Context, arg RefreshUserProfileParams) error
 }
 
