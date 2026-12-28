@@ -35,8 +35,9 @@ func newTestAPI(t *testing.T) testAPI {
 
 	logs := &syncBuffer{}
 	logger := observability.NewLogger(logs, slog.LevelDebug)
-	srv, err := app.NewServer(httpserver.DefaultConfig(),
-		auth0.DefaultConfig(idp.issuer, audience), pool, logger)
+	authCfg := auth0.DefaultConfig(idp.issuer, audience)
+	authCfg.AllowInsecureHTTPForTesting = true // The fake issuer is a local http server.
+	srv, err := app.NewServer(httpserver.DefaultConfig(), authCfg, pool, logger)
 	if err != nil {
 		t.Fatalf("build server: %v", err)
 	}
