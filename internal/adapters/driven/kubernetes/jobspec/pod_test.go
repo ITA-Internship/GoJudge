@@ -17,6 +17,10 @@ func TestPodSpec(t *testing.T) {
 		t.Errorf("RuntimeClassName = %v, want %q", pod.RuntimeClassName, "gvisor-nonet")
 	}
 
+	if pod.RestartPolicy != corev1.RestartPolicyNever {
+		t.Errorf("RestartPolicy = %q, want %q", pod.RestartPolicy, corev1.RestartPolicyNever)
+	}
+
 	if len(pod.Containers) != 1 {
 		t.Fatalf("len(Containers) = %d, want 1", len(pod.Containers))
 	}

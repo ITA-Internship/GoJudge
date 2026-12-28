@@ -53,7 +53,10 @@ func TestConfigValidate_Invalid(t *testing.T) {
 		wantErr string
 	}{
 		{"no namespace", func(c *Config) { c.Namespace = "" }, "namespace must not be empty"},
+		{"blank namespace", func(c *Config) { c.Namespace = "  " }, "namespace must not be empty"},
+		{"invalid namespace", func(c *Config) { c.Namespace = "Bad_Name" }, `namespace "Bad_Name" is invalid`},
 		{"no image", func(c *Config) { c.Image = "" }, "image must not be empty"},
+		{"blank image", func(c *Config) { c.Image = " \t" }, "image must not be empty"},
 		{"no max time limit", func(c *Config) { c.MaxTimeLimit = 0 }, "max time limit must be greater than zero"},
 		{"negative max time limit", func(c *Config) { c.MaxTimeLimit = -time.Second }, "max time limit must be greater than zero"},
 		{"no startup budget", func(c *Config) { c.StartupBudget = 0 }, "startup budget must be greater than zero"},

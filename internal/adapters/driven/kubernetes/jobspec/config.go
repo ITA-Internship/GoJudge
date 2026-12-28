@@ -3,10 +3,12 @@ package jobspec
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/ITA-Internship/GoJudge/internal/domain/problem"
 )
@@ -29,7 +31,7 @@ type Config struct {
 
 func (c Config) Validate() error {
 	err := errors.Join(
-		notEmpty("namespace", c.Namespace),
+		dnsLabel("namespace", c.Namespace),
 		notEmpty("image", c.Image),
 		positiveDuration("max time limit", c.MaxTimeLimit),
 		positiveDuration("startup budget", c.StartupBudget),
@@ -60,8 +62,20 @@ func validateLimits(l problem.Limits, c Config) error {
 }
 
 func notEmpty(name string, val string) error {
-	if val == "" {
+	if strings.TrimSpace(val) == "" {
 		return fmt.Errorf("%s must not be empty", name)
+	}
+
+	return nil
+}
+
+func dnsLabel(name string, val string) error {
+	if err := notEmpty(name, val); err != nil {
+		return err
+	}
+
+	if errs := validation.IsDNS1123Label(val); len(errs) > 0 {
+		return fmt.Errorf("%s %q is invalid: %s", name, val, strings.Join(errs, "; "))
 	}
 
 	return nil
