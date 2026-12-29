@@ -108,6 +108,7 @@ function renderApp(path = '/', authState: AuthSessionState = SIGNED_OUT) {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('App routing and F02 + F03 learner journey', () => {
@@ -225,8 +226,26 @@ describe('App routing and F02 + F03 learner journey', () => {
     expect(screen.getByText('Page not found.')).toBeInTheDocument()
   })
 
-  it('keeps the lazy /editor-preview route working with auth controls in its top bar', async () => {
+  it('does not expose /editor-preview outside fixtures mode', () => {
     renderApp('/editor-preview', SIGNED_OUT)
+
+    expect(screen.getByText('Page not found.')).toBeInTheDocument()
+    expect(screen.queryByLabelText('editor two-sum')).not.toBeInTheDocument()
+  })
+
+  it('mounts the lazy /editor-preview route with auth controls when running in fixtures mode', async () => {
+    vi.stubEnv('MODE', 'fixtures')
+    vi.resetModules()
+    const [{ default: FixturesApp }, { AuthContext: FixturesAuthContext }, { MemoryRouter: FixturesMemoryRouter }] =
+      await Promise.all([import('./App'), import('./auth/AuthContext'), import('react-router')])
+
+    render(
+      <FixturesAuthContext.Provider value={makeAuth(SIGNED_OUT)}>
+        <FixturesMemoryRouter initialEntries={['/editor-preview']}>
+          <FixturesApp />
+        </FixturesMemoryRouter>
+      </FixturesAuthContext.Provider>,
+    )
 
     expect(await screen.findByLabelText('editor two-sum')).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Account' })).toBeInTheDocument()

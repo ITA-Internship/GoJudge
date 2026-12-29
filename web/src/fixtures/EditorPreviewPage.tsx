@@ -13,8 +13,8 @@ import {
   fixtureLoadProblem,
 } from './problems'
 
-// Stub host page for the editor at /editor-preview, until F03-02 replaces it (issue #57).
-// It shows fixture problems only. There is no Run or Submit (F05, F06).
+// Dev-only host page for testing editor fixtures at /editor-preview (`npm run dev:fixtures`).
+// Not mounted or bundled in production builds.
 const PROBLEM_IDS = [...Object.keys(FIXTURE_PROBLEMS), FAILING_PROBLEM_ID]
 
 // What each fixture checks, shown in the side panel (SPEC-F04 acceptance criteria).

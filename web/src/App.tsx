@@ -9,13 +9,14 @@ import { ChunkErrorBoundary } from './problem/ChunkErrorBoundary'
 import { CATALOGUE_PATH, EDITOR_PREVIEW_PATH, PROBLEM_PATH } from './routing/paths'
 
 // Monaco and Markdown stay out of the initial catalogue bundle so the catalogue loads fast.
-const EditorPreviewPage = lazy(() => import('./fixtures/EditorPreviewPage'))
+// Dev fixtures and /editor-preview are used only by `npm run dev:fixtures`.
+// In a production build the condition is always false, so Vite excludes them from the bundle.
+const EditorPreviewPage =
+  import.meta.env.MODE === 'fixtures' ? lazy(() => import('./fixtures/EditorPreviewPage')) : null
 const LazyProblemDetailsPage = lazy(() =>
   import('./problem/ProblemDetailsPage').then((mod) => ({ default: mod.ProblemDetailsPage })),
 )
 
-// Dev fixtures are used only by `npm run dev:fixtures`. In a production build the
-// condition is always false, so they are tree-shaken out of the bundle.
 const catalogueFixtures = import.meta.env.MODE === 'fixtures' ? import('./fixtures/catalogue') : null
 const loadCatalogueFromFixtures: LoadCataloguePage = async (query, signal) => {
   const { createDevLoader } = await catalogueFixtures!
@@ -51,21 +52,23 @@ function App({ loadProblemDetails = defaultProblemDetailsLoader }: AppProps = {}
 
   return (
     <Routes>
-      <Route
-        path={EDITOR_PREVIEW_PATH}
-        element={
-          <ChunkErrorBoundary
-            variant="page"
-            resetKey={location.pathname}
-            title="Could not load editor preview"
-            message="The editor preview could not be loaded."
-          >
-            <Suspense fallback={<p role="status">Loading the editor…</p>}>
-              <EditorPreviewPage />
-            </Suspense>
-          </ChunkErrorBoundary>
-        }
-      />
+      {EditorPreviewPage && (
+        <Route
+          path={EDITOR_PREVIEW_PATH}
+          element={
+            <ChunkErrorBoundary
+              variant="page"
+              resetKey={location.pathname}
+              title="Could not load editor preview"
+              message="The editor preview could not be loaded."
+            >
+              <Suspense fallback={<p role="status">Loading the editor…</p>}>
+                <EditorPreviewPage />
+              </Suspense>
+            </ChunkErrorBoundary>
+          }
+        />
+      )}
       <Route element={<PageLayout />}>
         <Route index element={<CataloguePage loadPage={defaultCatalogueLoader} />} />
         <Route path="/problems" element={<Navigate to={CATALOGUE_PATH} replace />} />
