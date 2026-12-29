@@ -39,3 +39,9 @@ packages:
             pkgname: auth
           - dir: internal/adapters/driving/http/middleware
             pkgname: middleware_test
+  github.com/ITA-Internship/GoJudge/internal/domain/submission:
+    interfaces:
+      Repository:
+        config:
+          dir: internal/application/submission
+          pkgname: submission

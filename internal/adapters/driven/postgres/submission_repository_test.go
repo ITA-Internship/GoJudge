@@ -155,3 +155,27 @@ func TestSubmissionRepository_Failures(t *testing.T) {
 		t.Fatalf("closed pool: err = %v, want ErrUnavailable", err)
 	}
 }
+
+// A blocked insert ends at the repository deadline and is reported as
+// unavailable storage, not as an unknown error.
+func TestSubmissionRepository_DeadlineIsUnavailable(t *testing.T) {
+	_, pool := setupMigratedProblemsRepo(t)
+	repo := postgres.NewSubmissionRepository(pool)
+	userID, problemID := seedUserAndProblem(t, pool)
+
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), `LOCK TABLE submissions IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatalf("lock submissions: %v", err)
+	}
+
+	_, err = repo.Create(t.Context(), submission.NewSubmission{
+		UserID: userID, ProblemID: problemID, SourceCode: testSource,
+	})
+	if !errors.Is(err, submission.ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+}

@@ -13,6 +13,9 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// setupMigratedProblemsRepo gives each test its own migrated schema. All test
+// schemas share one database, but no rows. Subtests of one test do share the
+// schema, so they must clean the tables they use.
 func setupMigratedProblemsRepo(t *testing.T) (*postgres.ProblemRepository, *pgxpool.Pool) {
 	t.Helper()
 
@@ -91,7 +94,7 @@ func TestProblemRepository_ListPublished(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 
-			if _, err := pool.Exec(ctx, `TRUNCATE TABLE problems CASCADE`); err != nil {
+			if _, err := pool.Exec(ctx, `TRUNCATE TABLE submissions, problems`); err != nil {
 				t.Fatalf("truncate problems: %v", err)
 			}
 
