@@ -75,6 +75,14 @@ Registration, sign-in, and sign-out take place at the identity provider and are 
   - `X-Request-ID`: echoed or generated correlation ID (`[A-Za-z0-9_-]{1,64}`) set on every response by HTTP server middleware (`INF-07`).
   - `Cache-Control: no-store`: prevents intermediaries and clients from caching error responses (`401`, `503`) and authenticated profile responses (`200`).
 
+### 3.3 Submission creation (`F06-01`)
+
+| Method | Path | Operation ID | Auth | Status codes |
+|--------|------|--------------|------|--------------|
+| `POST` | `/api/v1/problems/{problemId}/submissions` | `createSubmission` | `BearerAuth` | `202`, `400`, `401`, `404`, `409`, `413`, `500`, `503` |
+
+Request, response and error codes follow `SPEC-F06` §7.1. New error codes: `validation_error`, `not_found`, `submission_in_progress`, `payload_too_large` and `internal_error`.
+
 ---
 
 ## 4. Dependent Pairs
@@ -119,3 +127,4 @@ Pair B also consumes `CON-03a` directly as the input specification for `INF-06` 
 |------|--------|--------|
 | 2026-12-09 | Initial `CON-03a` OpenAPI `3.0.3` specification and contract summary covering `F01-01` authentication and `GET /api/v1/me` (issue #75). | Pair B |
 | 2026-12-10 | Review fixes: moved OpenAPI specification to `api/openapi.yaml` and moved `BearerAuth` to top-level `security` so new endpoints are protected by default (`security: []` for public routes). | Pair B |
+| 2026-12-29 | Added `POST /api/v1/problems/{problemId}/submissions` and its error codes for `F06-01` (issue #90). | Pair C |
