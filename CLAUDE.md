@@ -140,6 +140,7 @@ A contract must be agreed by every dependent pair before code that depends on it
 | [ADR-004](docs/architecture/adr/ADR-004.md) | HTTP router (`chi`). Provisional. |
 | [http-server.md](docs/architecture/http-server.md) | `internal/httpserver`: configuration (`GOJUDGE_HTTP_*`), `/livez` and `/readyz`, registering routes, graceful shutdown. |
 | [logging.md](docs/architecture/logging.md) | `internal/observability`: structured JSON logs (`slog`), request IDs, allowed log fields, what must never be logged. |
+| [retry.md](docs/architecture/retry.md) | `internal/retry`: shared bounded retries with exponential backoff, random jitter (`cenkalti/backoff/v5`), and per-attempt timeouts. |
 | [container-images-and-ci.md](docs/architecture/container-images-and-ci.md) | Dockerfile for the API and orchestrator images, CI jobs, vulnerability scanning. |
 | [authorization.md](https://github.com/ITA-Internship/GoJudge/blob/feature/F01-02b-endpoint-authorization/docs/architecture/authorization.md) | Draft: how endpoint access policies (`public`, `authenticated`, `administrator`) are enforced. Branch `feature/F01-02b-endpoint-authorization`, not merged to `main` yet. |
  
@@ -153,6 +154,7 @@ A contract must be agreed by every dependent pair before code that depends on it
 | [SPK-05](docs/spikes/SPK-05.md) | Comparison of sandbox isolation mechanisms. |
 | [SPK-06](docs/spikes/SPK-06.md) | Isolation validation and security regression suite (baseline, gVisor). |
 | [docs/testing/acceptance-scenarios.md](docs/testing/acceptance-scenarios.md) | TST-05: cross-feature consistency analysis and acceptance scenarios. |
+| [docs/testing/mocking.md](docs/testing/mocking.md) | Mock generation conventions using `mockery` v3 (`.mockery.yml`) and `testify/mock` in Go unit tests. |
 | [test/fixtures/README.md](test/fixtures/README.md) | TST-01: reference problems for testing the judge, with a correct and a wrong solution per verdict. |
 | [infra/README.md](infra/README.md) | Local environment: k3d cluster, RabbitMQ, PostgreSQL, `.env` setup. |
 | [infra/k8s/postgres/README.md](infra/k8s/postgres/README.md), [infra/k8s/rabbitmq/README.md](infra/k8s/rabbitmq/README.md) | Start, connect and reset PostgreSQL and RabbitMQ in the cluster. |
@@ -173,6 +175,7 @@ A contract must be agreed by every dependent pair before code that depends on it
 go build ./...
 go test -race ./...
 golangci-lint run
+mockery
  
 # frontend (web/, Node version from web/.nvmrc)
 npm ci

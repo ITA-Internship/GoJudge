@@ -134,6 +134,7 @@ cp .env.example .env.local # fill in public Auth0 SPA settings (git-ignored)
 npm ci # install the exact versions from package-lock.json
 npm run build # type-check and build into web/dist/
 npm run dev # optional: start the server (proxies /api/ to http://localhost:8080)
+npm run dev:fixtures # optional: start the server with catalogue fixtures, no API needed
 ```
 
 For local sign-in with Auth0, see [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) for the SPA, API, and environment variable setup.
@@ -197,6 +198,8 @@ The command fails on malformed YAML, an invalid OpenAPI structure or an unresolv
 | [docs/architecture/logging.md](docs/architecture/logging.md) | Structured logging, request IDs and middleware order |
 | [docs/architecture/http-server.md](docs/architecture/http-server.md) | HTTP server configuration, health endpoints and shutdown |
 | [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) | Local Auth0 development setup for the web SPA and Go API |
+| [docs/architecture/retry.md](docs/architecture/retry.md) | Shared retry helper with exponential backoff, random jitter and per-attempt timeouts |
+| [docs/testing/mocking.md](docs/testing/mocking.md) | Automated Go interface mock generation with mockery and testify |
 
 ## Project Status
 
