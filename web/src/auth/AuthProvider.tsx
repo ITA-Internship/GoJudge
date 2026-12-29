@@ -1,5 +1,6 @@
-import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
+import { Auth0Provider, useAuth0, type AppState } from '@auth0/auth0-react'
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import { ApiError, fetchCurrentUser } from '../api/client'
 import type { UserProfile } from '../api/types'
 import { loadAppEnvConfig } from '../config/env'
@@ -34,14 +35,40 @@ function isInteractiveTokenError(err: unknown): boolean {
   return typeof code === 'string' && INTERACTIVE_TOKEN_ERRORS.has(code)
 }
 
+function resolveSafeReturnTo(candidate: unknown, origin: string): string {
+  if (typeof candidate !== 'string') {
+    return '/'
+  }
+  const trimmed = candidate.trim()
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) {
+    return '/'
+  }
+  try {
+    const parsed = new URL(trimmed, origin)
+    if (parsed.origin !== origin) {
+      return '/'
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`
+  } catch {
+    return '/'
+  }
+}
+
+function buildReturnTo(pathname: string, search: string, hash: string, origin: string): string {
+  const cleanSearch = OAUTH_PARAM_RE.test(search) ? '' : search
+  return resolveSafeReturnTo(`${pathname}${cleanSearch}${hash}`, origin)
+}
+
 function AuthSession({ children }: { children: ReactNode }) {
   const { isLoading, isAuthenticated, user, error, loginWithRedirect, logout, getAccessTokenSilently } = useAuth0()
+  const location = useLocation()
   const [loaded, setLoaded] = useState<{ key: string; result: ProfileResult } | null>(null)
   const [actionError, setActionError] = useState<{ forAuth: boolean; message: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
 
   const userSub = typeof user?.sub === 'string' ? user.sub : ''
   const requestKey = !isLoading && isAuthenticated ? `${userSub}#${attempt}` : null
+  const returnTo = buildReturnTo(location.pathname, location.search, location.hash, window.location.origin)
 
   useEffect(() => {
     if (error && OAUTH_PARAM_RE.test(window.location.search)) {
@@ -107,20 +134,23 @@ function AuthSession({ children }: { children: ReactNode }) {
   const signIn = useCallback(async () => {
     setActionError(null)
     try {
-      await loginWithRedirect()
+      await loginWithRedirect({ appState: { returnTo } })
     } catch {
       setActionError({ forAuth: isAuthenticated, message: 'Sign-in could not be started. Please try again.' })
     }
-  }, [loginWithRedirect, isAuthenticated])
+  }, [loginWithRedirect, isAuthenticated, returnTo])
 
   const signUp = useCallback(async () => {
     setActionError(null)
     try {
-      await loginWithRedirect({ authorizationParams: { screen_hint: 'signup' } })
+      await loginWithRedirect({
+        appState: { returnTo },
+        authorizationParams: { screen_hint: 'signup' },
+      })
     } catch {
       setActionError({ forAuth: isAuthenticated, message: 'Registration could not be started. Please try again.' })
     }
-  }, [loginWithRedirect, isAuthenticated])
+  }, [loginWithRedirect, isAuthenticated, returnTo])
 
   const signOut = useCallback(async () => {
     setActionError(null)
@@ -199,6 +229,15 @@ function UnconfiguredAuthProvider({ invalidVars, children }: { invalidVars: stri
  */
 export function AppAuthProvider({ env, children }: AppAuthProviderProps) {
   const config = loadAppEnvConfig(env)
+  const navigate = useNavigate()
+
+  const handleRedirectCallback = useCallback(
+    (appState?: AppState) => {
+      const target = resolveSafeReturnTo(appState?.returnTo, window.location.origin)
+      void navigate(target, { replace: true })
+    },
+    [navigate],
+  )
 
   if (!config.configured) {
     return <UnconfiguredAuthProvider invalidVars={config.invalidVars}>{children}</UnconfiguredAuthProvider>
@@ -213,6 +252,7 @@ export function AppAuthProvider({ env, children }: AppAuthProviderProps) {
         redirect_uri: window.location.origin,
         audience: config.auth0.audience,
       }}
+      onRedirectCallback={handleRedirectCallback}
     >
       <AuthSession>{children}</AuthSession>
     </Auth0Provider>
