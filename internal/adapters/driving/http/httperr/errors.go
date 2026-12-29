@@ -6,9 +6,14 @@ import (
 )
 
 const (
-	CodeUnauthorized       = "unauthorized"
-	CodeForbidden          = "forbidden"
-	CodeServiceUnavailable = "service_unavailable"
+	CodeUnauthorized         = "unauthorized"
+	CodeForbidden            = "forbidden"
+	CodeServiceUnavailable   = "service_unavailable"
+	CodeValidation           = "validation_error"
+	CodeNotFound             = "not_found"
+	CodeSubmissionInProgress = "submission_in_progress"
+	CodePayloadTooLarge      = "payload_too_large"
+	CodeInternal             = "internal_error"
 )
 
 // Messages shared by several handlers.

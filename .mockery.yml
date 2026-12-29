@@ -45,3 +45,6 @@ packages:
         config:
           dir: internal/application/submission
           pkgname: submission
+  github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/handlers:
+    interfaces:
+      submissionCreator: {}
