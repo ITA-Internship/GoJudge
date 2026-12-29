@@ -29,7 +29,11 @@ func NewServer(serverCfg httpserver.Config, authCfg auth0.Config, pool *pgxpool.
 		return nil, err
 	}
 
-	submissions, err := submissionapp.NewService(postgres.NewSubmissionRepository(pool))
+	submissions, err := submissionapp.NewService(
+		postgres.NewSubmissionRepository(pool),
+		postgres.NewOutboxRepository(pool),
+		postgres.NewTxManager(pool),
+	)
 	if err != nil {
 		return nil, err
 	}

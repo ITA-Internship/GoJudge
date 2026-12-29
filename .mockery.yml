@@ -45,6 +45,24 @@ packages:
         config:
           dir: internal/application/submission
           pkgname: submission
+      OutboxRepository:
+        configs:
+          - dir: internal/application/submission
+            pkgname: submission
+          - dir: internal/application/dispatch
+            pkgname: dispatch
   github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/handlers:
     interfaces:
       submissionCreator: {}
+  github.com/ITA-Internship/GoJudge/internal/ports:
+    interfaces:
+      Manager:
+        configs:
+          - dir: internal/application/submission
+            pkgname: submission
+          - dir: internal/application/dispatch
+            pkgname: dispatch
+      SubmissionEventPublisher:
+        config:
+          dir: internal/application/dispatch
+          pkgname: dispatch
