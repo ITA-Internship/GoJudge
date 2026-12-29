@@ -70,3 +70,26 @@ func TestMeAccess(t *testing.T) {
 		})
 	}
 }
+
+func TestIsPublic(t *testing.T) {
+	tests := []struct {
+		name    string
+		method  string
+		pattern string
+		want    bool
+	}{
+		{name: "liveness", method: http.MethodGet, pattern: "/livez", want: true},
+		{name: "readiness", method: http.MethodGet, pattern: "/readyz", want: true},
+		{name: "protected route", method: http.MethodGet, pattern: "/api/v1/me", want: false},
+		{name: "public path with another method", method: http.MethodPost, pattern: "/livez", want: false},
+		{name: "path below a public route", method: http.MethodGet, pattern: "/livez/details", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := routes.IsPublic(tt.method, tt.pattern); got != tt.want {
+				t.Errorf("IsPublic(%q, %q) = %t, want %t", tt.method, tt.pattern, got, tt.want)
+			}
+		})
+	}
+}
