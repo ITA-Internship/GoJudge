@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { AuthControls } from '../auth/AuthControls'
 import { EditorPanel } from '../editor/EditorPanel'
 import { utf8ByteLength } from '../editor/sourceRules'
-import { getWorkspaceMetrics } from '../shared/workspaceLayout'
+import { EditorStatusBar } from '../shared/EditorStatusBar'
+import { useWorkspaceSplit } from '../shared/useWorkspaceSplit'
 import {
   FAILING_PROBLEM_ID,
   FIXTURE_BLANK_POLICY,
@@ -51,51 +52,15 @@ const formatBytes = (n: number) => n.toLocaleString('en-US')
 // Minimum width of the side panel; the editor keeps EDITOR_MIN_WIDTH.
 const SIDE_MIN_WIDTH = 260
 const DEFAULT_SIDE_WIDTH = 380
-const RESIZE_STEP = 24
 
 function EditorPreviewPage() {
   const [problemId, setProblemId] = useState(PROBLEM_IDS[0])
   const [info, setInfo] = useState({ bytes: 0, blank: true })
   const note = FIXTURE_NOTES[problemId]
-  const usedPercent = Math.min(100, (info.bytes / FIXTURE_MAX_SOURCE_BYTES) * 100)
-  const workspace = useRef<HTMLElement>(null)
-  const [sideWidth, setSideWidth] = useState(DEFAULT_SIDE_WIDTH)
-  const [maxSideWidth, setMaxSideWidth] = useState(DEFAULT_SIDE_WIDTH)
-  const [resizing, setResizing] = useState(false)
-
-  const resizeTo = useCallback((width: number) => {
-    const metrics = getWorkspaceMetrics(workspace.current, SIDE_MIN_WIDTH)
-    if (!metrics) {
-      return
-    }
-    setMaxSideWidth(metrics.maxWidth)
-    setSideWidth(Math.round(Math.max(SIDE_MIN_WIDTH, Math.min(width, metrics.maxWidth))))
-  }, [])
-
-  useEffect(() => {
-    const el = workspace.current
-    if (!el) {
-      return
-    }
-
-    const syncWidth = () => {
-      const metrics = getWorkspaceMetrics(el, SIDE_MIN_WIDTH)
-      if (!metrics) {
-        return
-      }
-      setMaxSideWidth(metrics.maxWidth)
-      setSideWidth((prev) => Math.max(SIDE_MIN_WIDTH, Math.min(prev, metrics.maxWidth)))
-    }
-
-    syncWidth()
-
-    if (typeof ResizeObserver === 'undefined') {
-      return
-    }
-    const observer = new ResizeObserver(syncWidth)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
+  const { workspaceRef, workspaceStyle, resizing, splitterProps } = useWorkspaceSplit({
+    defaultSideWidth: DEFAULT_SIDE_WIDTH,
+    sideMinWidth: SIDE_MIN_WIDTH,
+  })
 
   return (
     <div className={resizing ? 'app app-resizing' : 'app'}>
@@ -129,7 +94,7 @@ function EditorPreviewPage() {
         </div>
       </header>
 
-      <main ref={workspace} className="workspace" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
+      <main ref={workspaceRef} className="workspace" style={workspaceStyle}>
         <aside className="card problem-card" aria-label="Fixture details">
           <div className="card-tabs">
             <span className="tab tab-active">Description</span>
@@ -158,37 +123,7 @@ function EditorPreviewPage() {
           </div>
         </aside>
 
-        <div
-          className="splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize panels"
-          aria-valuemin={SIDE_MIN_WIDTH}
-          aria-valuemax={Math.max(maxSideWidth, sideWidth)}
-          aria-valuenow={sideWidth}
-          tabIndex={0}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            setResizing(true)
-          }}
-          onPointerMove={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              const el = workspace.current
-              const metrics = getWorkspaceMetrics(el, SIDE_MIN_WIDTH)
-              if (el && metrics) {
-                resizeTo(e.clientX - el.getBoundingClientRect().left - metrics.padLeft)
-              }
-            }
-          }}
-          onPointerUp={() => setResizing(false)}
-          onPointerCancel={() => setResizing(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-              e.preventDefault()
-              resizeTo(sideWidth + (e.key === 'ArrowLeft' ? -RESIZE_STEP : RESIZE_STEP))
-            }
-          }}
-        />
+        <div {...splitterProps} />
 
         <section className="card editor-card">
           <div className="card-tabs">
@@ -206,15 +141,7 @@ function EditorPreviewPage() {
               onContentChange={(text, blank) => setInfo({ bytes: utf8ByteLength(text), blank })}
             />
           </div>
-          <p className="status-bar" aria-live="polite">
-            <span className="size">
-              Size: {formatBytes(info.bytes)} / {formatBytes(FIXTURE_MAX_SOURCE_BYTES)} bytes
-              <span className="meter" aria-hidden="true">
-                <span style={{ width: `${usedPercent}%` }} />
-              </span>
-            </span>
-            <span className={info.blank ? 'pill pill-muted' : 'pill pill-ok'}>Blank: {info.blank ? 'yes' : 'no'}</span>
-          </p>
+          <EditorStatusBar bytes={info.bytes} maxBytes={FIXTURE_MAX_SOURCE_BYTES} blank={info.blank} />
         </section>
       </main>
     </div>

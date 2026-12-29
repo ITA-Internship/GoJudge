@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { DEFAULT_API_TIMEOUT_MS } from '../api/client'
 import { fetchProblemDetails, type ProblemDetails, type ProblemDetailsLoader } from '../api/problems'
@@ -11,7 +11,8 @@ import { StatementView } from './StatementView'
 import { useProblemDetails } from './useProblemDetails'
 import { CATALOGUE_PATH } from '../routing/paths'
 import { DifficultyBadge } from '../shared/DifficultyBadge'
-import { getWorkspaceMetrics } from '../shared/workspaceLayout'
+import { EditorStatusBar } from '../shared/EditorStatusBar'
+import { useWorkspaceSplit } from '../shared/useWorkspaceSplit'
 
 // Load Monaco only when a signed-in learner actually opens the editor.
 const LazyEditorPanel = lazy(() =>
@@ -24,9 +25,6 @@ const DEFAULT_BLANK_POLICY = 'whitespace-is-blank' as const
 // Minimum width of the description panel; the editor keeps EDITOR_MIN_WIDTH.
 const SIDE_MIN_WIDTH = 280
 const DEFAULT_SIDE_WIDTH = 440
-const RESIZE_STEP = 24
-
-const formatBytes = (n: number) => n.toLocaleString('en-US')
 
 export interface ProblemDetailsPageProps {
   problemId?: string
@@ -67,10 +65,10 @@ function ProblemNotFoundState({ cataloguePath }: { cataloguePath: string }) {
 function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspaceProps) {
   const { state: authState, signIn, retryProfile } = useAuth()
   const [info, setInfo] = useState({ bytes: 0, blank: true })
-  const workspace = useRef<HTMLElement>(null)
-  const [sideWidth, setSideWidth] = useState(DEFAULT_SIDE_WIDTH)
-  const [maxSideWidth, setMaxSideWidth] = useState(DEFAULT_SIDE_WIDTH)
-  const [resizing, setResizing] = useState(false)
+  const { workspaceRef, workspaceStyle, resizing, splitterProps } = useWorkspaceSplit({
+    defaultSideWidth: DEFAULT_SIDE_WIDTH,
+    sideMinWidth: SIDE_MIN_WIDTH,
+  })
 
   // Hand the already-fetched starter template to EditorPanel so it makes no extra request.
   const loadEditorProblem = useCallback<LoadProblem>(
@@ -81,47 +79,11 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
     [problem.id, problem.starter_template],
   )
 
-  const usedPercent = Math.min(100, (info.bytes / DEFAULT_MAX_SOURCE_BYTES) * 100)
-
-  const resizeTo = useCallback((width: number) => {
-    const metrics = getWorkspaceMetrics(workspace.current, SIDE_MIN_WIDTH)
-    if (!metrics) {
-      return
-    }
-    setMaxSideWidth(metrics.maxWidth)
-    setSideWidth(Math.round(Math.max(SIDE_MIN_WIDTH, Math.min(width, metrics.maxWidth))))
-  }, [])
-
-  useEffect(() => {
-    const el = workspace.current
-    if (!el) {
-      return
-    }
-
-    const syncWidth = () => {
-      const metrics = getWorkspaceMetrics(el, SIDE_MIN_WIDTH)
-      if (!metrics) {
-        return
-      }
-      setMaxSideWidth(metrics.maxWidth)
-      setSideWidth((prev) => Math.max(SIDE_MIN_WIDTH, Math.min(prev, metrics.maxWidth)))
-    }
-
-    syncWidth()
-
-    if (typeof ResizeObserver === 'undefined') {
-      return
-    }
-    const observer = new ResizeObserver(syncWidth)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
-
   return (
     <main
-      ref={workspace}
+      ref={workspaceRef}
       className={resizing ? 'workspace workspace-resizing' : 'workspace'}
-      style={{ '--side-width': `${sideWidth}px` } as CSSProperties}
+      style={workspaceStyle}
     >
       <aside className="card problem-card" aria-label="Problem details">
         <div className="card-tabs">
@@ -152,37 +114,7 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
         </div>
       </aside>
 
-      <div
-        className="splitter"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize panels"
-        aria-valuemin={SIDE_MIN_WIDTH}
-        aria-valuemax={Math.max(maxSideWidth, sideWidth)}
-        aria-valuenow={sideWidth}
-        tabIndex={0}
-        onPointerDown={(e) => {
-          e.currentTarget.setPointerCapture(e.pointerId)
-          setResizing(true)
-        }}
-        onPointerMove={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-            const el = workspace.current
-            const metrics = getWorkspaceMetrics(el, SIDE_MIN_WIDTH)
-            if (el && metrics) {
-              resizeTo(e.clientX - el.getBoundingClientRect().left - metrics.padLeft)
-            }
-          }
-        }}
-        onPointerUp={() => setResizing(false)}
-        onPointerCancel={() => setResizing(false)}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-            e.preventDefault()
-            resizeTo(sideWidth + (e.key === 'ArrowLeft' ? -RESIZE_STEP : RESIZE_STEP))
-          }
-        }}
-      />
+      <div {...splitterProps} />
 
       <section className="card editor-card" aria-label="Solution workspace">
         <div className="card-tabs">
@@ -222,15 +154,7 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
         </div>
 
         {authState.status === 'authenticated' && (
-          <p className="status-bar" aria-live="polite">
-            <span className="size">
-              Size: {formatBytes(info.bytes)} / {formatBytes(DEFAULT_MAX_SOURCE_BYTES)} bytes
-              <span className="meter" aria-hidden="true">
-                <span style={{ width: `${usedPercent}%` }} />
-              </span>
-            </span>
-            <span className={info.blank ? 'pill pill-muted' : 'pill pill-ok'}>Blank: {info.blank ? 'yes' : 'no'}</span>
-          </p>
+          <EditorStatusBar bytes={info.bytes} maxBytes={DEFAULT_MAX_SOURCE_BYTES} blank={info.blank} />
         )}
       </section>
     </main>

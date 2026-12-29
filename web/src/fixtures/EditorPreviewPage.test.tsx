@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthContext } from '../auth/AuthContext'
@@ -101,6 +101,20 @@ describe('EditorPreviewPage resize', () => {
     triggerResize()
     expect(Number(splitter.getAttribute('aria-valuemax'))).toBe(516)
     expect(Number(splitter.getAttribute('aria-valuenow'))).toBe(516)
+
+    // Pointer drag subtracts workspace left offset and left padding.
+    workspace.getBoundingClientRect = () =>
+      ({ left: 10, right: 910, top: 0, bottom: 800, width: 900, height: 800, x: 10, y: 0, toJSON: () => ({}) }) as DOMRect
+    let captured = false
+    splitter.setPointerCapture = () => {
+      captured = true
+    }
+    splitter.hasPointerCapture = () => captured
+
+    fireEvent.pointerDown(splitter, { pointerId: 1 })
+    fireEvent.pointerMove(splitter, { pointerId: 1, clientX: 418 })
+    expect(Number(splitter.getAttribute('aria-valuenow'))).toBe(400)
+    fireEvent.pointerUp(splitter, { pointerId: 1 })
 
     unmount()
     expect(disconnectSpy).toHaveBeenCalledTimes(1)
