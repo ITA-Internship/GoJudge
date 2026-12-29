@@ -1,34 +1,37 @@
-import { lazy, Suspense, type ReactNode } from 'react'
-import { Link, Navigate, Route, Routes, useLocation } from 'react-router'
-import type { ProblemDetailsLoader } from './api/problems'
+import { lazy, Suspense } from 'react'
+import { Link, Navigate, Outlet, Route, Routes, useLocation, useMatch } from 'react-router'
+import { fetchProblemDetails, type ProblemDetailsLoader } from './api/problems'
 import { AuthControls } from './auth/AuthControls'
-import { CataloguePlaceholderPage } from './problem/CataloguePlaceholderPage'
+import { CataloguePage } from './catalogue/CataloguePage'
+import { createApiLoader } from './catalogue/catalogueApi'
+import type { LoadCataloguePage } from './catalogue/catalogueData'
 import { ChunkErrorBoundary } from './problem/ChunkErrorBoundary'
+import { CATALOGUE_PATH, EDITOR_PREVIEW_PATH, PROBLEM_PATH } from './routing/paths'
 
-// Keep the Markdown renderer and Monaco editor out of the initial catalogue bundle.
+// Monaco and Markdown stay out of the initial catalogue bundle so the catalogue loads fast.
+const EditorPreviewPage = lazy(() => import('./fixtures/EditorPreviewPage'))
 const LazyProblemDetailsPage = lazy(() =>
   import('./problem/ProblemDetailsPage').then((mod) => ({ default: mod.ProblemDetailsPage })),
 )
 
-export interface AppProps {
-  catalogueElement?: ReactNode
-  loadProblemDetails?: ProblemDetailsLoader
+// Dev fixtures are used only by `npm run dev:fixtures`. In a production build the
+// condition is always false, so they are tree-shaken out of the bundle.
+const catalogueFixtures = import.meta.env.MODE === 'fixtures' ? import('./fixtures/catalogue') : null
+const loadCatalogueFromFixtures: LoadCataloguePage = async (query, signal) => {
+  const { createDevLoader } = await catalogueFixtures!
+  return createDevLoader(new URLSearchParams(window.location.search).get('fixture'))(query, signal)
 }
+const defaultCatalogueLoader = catalogueFixtures ? loadCatalogueFromFixtures : createApiLoader()
 
-function NotFoundPage() {
-  return (
-    <main className="page-state" aria-label="Page not found">
-      <section className="card page-state-card" role="status">
-        <h1 className="page-state-title">Page not found</h1>
-        <p className="page-state-text">The page you requested does not exist.</p>
-        <div className="page-state-actions">
-          <Link className="action-link" to="/">
-            Back to catalogue
-          </Link>
-        </div>
-      </section>
-    </main>
-  )
+const problemDetailsFixtures = import.meta.env.MODE === 'fixtures' ? import('./fixtures/devProblemDetails') : null
+const loadProblemDetailsFromFixtures: ProblemDetailsLoader = async (problemId, options) => {
+  const { createDevProblemDetailsLoader } = await problemDetailsFixtures!
+  return createDevProblemDetailsLoader(new URLSearchParams(window.location.search).get('fixture'))(problemId, options)
+}
+const defaultProblemDetailsLoader = problemDetailsFixtures ? loadProblemDetailsFromFixtures : fetchProblemDetails
+
+export interface AppProps {
+  loadProblemDetails?: ProblemDetailsLoader
 }
 
 function ProblemPageLoadingFallback() {
@@ -43,28 +46,31 @@ function ProblemPageLoadingFallback() {
   )
 }
 
-function App({ catalogueElement, loadProblemDetails }: AppProps = {}) {
+function App({ loadProblemDetails = defaultProblemDetailsLoader }: AppProps = {}) {
   const location = useLocation()
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <Link to="/" className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            {'</>'}
-          </span>
-          <span className="brand-name">GoJudge</span>
-        </Link>
-        <div className="topbar-actions">
-          <AuthControls />
-        </div>
-      </header>
-
-      <Routes>
-        <Route path="/" element={catalogueElement ?? <CataloguePlaceholderPage />} />
-        <Route path="/problems" element={<Navigate to="/" replace />} />
+    <Routes>
+      <Route
+        path={EDITOR_PREVIEW_PATH}
+        element={
+          <ChunkErrorBoundary
+            variant="page"
+            resetKey={location.pathname}
+            title="Could not load editor preview"
+            message="The editor preview could not be loaded."
+          >
+            <Suspense fallback={<p role="status">Loading the editor…</p>}>
+              <EditorPreviewPage />
+            </Suspense>
+          </ChunkErrorBoundary>
+        }
+      />
+      <Route element={<PageLayout />}>
+        <Route index element={<CataloguePage loadPage={defaultCatalogueLoader} />} />
+        <Route path="/problems" element={<Navigate to={CATALOGUE_PATH} replace />} />
         <Route
-          path="/problems/:problemId"
+          path={PROBLEM_PATH}
           element={
             <ChunkErrorBoundary
               variant="page"
@@ -78,9 +84,40 @@ function App({ catalogueElement, loadProblemDetails }: AppProps = {}) {
             </ChunkErrorBoundary>
           }
         />
-        <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  )
+}
+
+/** The top bar around every page except the editor preview, which has its own. */
+function PageLayout() {
+  const isProblemPage = useMatch(PROBLEM_PATH) !== null
+
+  return (
+    <div className={isProblemPage ? 'page page-workspace' : 'page'}>
+      <header className="topbar">
+        <Link className="brand" to={CATALOGUE_PATH}>
+          <span className="brand-mark" aria-hidden="true">
+            {'</>'}
+          </span>
+          <span className="brand-name">GoJudge</span>
+        </Link>
+        <div className="topbar-actions">
+          <AuthControls />
+        </div>
+      </header>
+      <Outlet />
     </div>
+  )
+}
+
+function NotFound() {
+  return (
+    <main className="catalogue">
+      <p>Page not found.</p>
+      <Link to={CATALOGUE_PATH}>Back to the problems</Link>
+    </main>
   )
 }
 

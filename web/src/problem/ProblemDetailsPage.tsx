@@ -5,11 +5,13 @@ import { fetchProblemDetails, type ProblemDetails, type ProblemDetailsLoader } f
 import { useAuth } from '../auth/AuthContext'
 import { utf8ByteLength } from '../editor/sourceRules'
 import { ChunkErrorBoundary } from './ChunkErrorBoundary'
-import { getDifficultyInfo } from './difficulty'
 import { EditorAuthGate } from './EditorAuthGate'
 import type { LoadProblem } from './problemData'
 import { StatementView } from './StatementView'
 import { useProblemDetails } from './useProblemDetails'
+import { CATALOGUE_PATH } from '../routing/paths'
+import { DifficultyBadge } from '../shared/DifficultyBadge'
+import { getWorkspaceMetrics } from '../shared/workspaceLayout'
 
 // Load Monaco only when a signed-in learner actually opens the editor.
 const LazyEditorPanel = lazy(() =>
@@ -19,29 +21,12 @@ const LazyEditorPanel = lazy(() =>
 const DEFAULT_MAX_SOURCE_BYTES = 64 * 1024
 const DEFAULT_BLANK_POLICY = 'whitespace-is-blank' as const
 
-// Width limits of the description panel; the editor keeps at least EDITOR_MIN_WIDTH.
+// Minimum width of the description panel; the editor keeps EDITOR_MIN_WIDTH.
 const SIDE_MIN_WIDTH = 280
-const EDITOR_MIN_WIDTH = 360
-const SPLITTER_WIDTH = 8
 const DEFAULT_SIDE_WIDTH = 440
 const RESIZE_STEP = 24
 
 const formatBytes = (n: number) => n.toLocaleString('en-US')
-
-function getWorkspaceMetrics(el: HTMLElement | null) {
-  if (!el) {
-    return null
-  }
-  const style = window.getComputedStyle(el)
-  const padLeft = Number.parseFloat(style.paddingLeft) || 0
-  const padRight = Number.parseFloat(style.paddingRight) || 0
-  const contentWidth = el.clientWidth - padLeft - padRight
-  if (contentWidth <= 0) {
-    return null
-  }
-  const maxWidth = Math.max(SIDE_MIN_WIDTH, Math.floor(contentWidth - SPLITTER_WIDTH - EDITOR_MIN_WIDTH))
-  return { padLeft, maxWidth }
-}
 
 export interface ProblemDetailsPageProps {
   problemId?: string
@@ -96,11 +81,10 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
     [problem.id, problem.starter_template],
   )
 
-  const difficulty = getDifficultyInfo(problem.difficulty)
   const usedPercent = Math.min(100, (info.bytes / DEFAULT_MAX_SOURCE_BYTES) * 100)
 
   const resizeTo = useCallback((width: number) => {
-    const metrics = getWorkspaceMetrics(workspace.current)
+    const metrics = getWorkspaceMetrics(workspace.current, SIDE_MIN_WIDTH)
     if (!metrics) {
       return
     }
@@ -115,7 +99,7 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
     }
 
     const syncWidth = () => {
-      const metrics = getWorkspaceMetrics(el)
+      const metrics = getWorkspaceMetrics(el, SIDE_MIN_WIDTH)
       if (!metrics) {
         return
       }
@@ -150,12 +134,7 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
         <div className="problem-body">
           <h1 className="problem-title">{problem.title}</h1>
           <div className="tags">
-            <span
-              className={`tag difficulty-badge difficulty-${difficulty.level}`}
-              title={`Difficulty rating: ${problem.difficulty}`}
-            >
-              {difficulty.label}
-            </span>
+            <DifficultyBadge difficulty={problem.difficulty} />
           </div>
 
           <dl className="facts problem-contract" aria-label="Submission contract">
@@ -189,7 +168,7 @@ function ProblemWorkspace({ problem, timeoutMs, cataloguePath }: ProblemWorkspac
         onPointerMove={(e) => {
           if (e.currentTarget.hasPointerCapture(e.pointerId)) {
             const el = workspace.current
-            const metrics = getWorkspaceMetrics(el)
+            const metrics = getWorkspaceMetrics(el, SIDE_MIN_WIDTH)
             if (el && metrics) {
               resizeTo(e.clientX - el.getBoundingClientRect().left - metrics.padLeft)
             }
@@ -310,7 +289,7 @@ export function ProblemDetailsPage({
   problemId: problemIdProp,
   loadDetails = fetchProblemDetails,
   timeoutMs = DEFAULT_API_TIMEOUT_MS,
-  cataloguePath = '/',
+  cataloguePath = CATALOGUE_PATH,
 }: ProblemDetailsPageProps) {
   const params = useParams<{ problemId: string }>()
   const trimmedId = (problemIdProp ?? params.problemId ?? '').trim()
