@@ -1,0 +1,16 @@
+# Redocly CLI configuration: validation of the OpenAPI contract (INF-06).
+# Used by the "OpenAPI contract" CI job and by the local command in README.md.
+telemetry: 'off'
+
+apis:
+  gojudge:
+    root: api/openapi.yaml
+
+extends:
+  - recommended
+
+rules:
+  # The contract lists only the local development server for now.
+  no-server-example.com: off
+  # The project has no licence yet.
+  info-license: off
