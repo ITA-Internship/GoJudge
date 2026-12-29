@@ -28,13 +28,29 @@ const (
 	StateCancelled State = "CANCELLED"
 )
 
-// Submission is a stored submission as the API returns it (SPEC-F06 FR-07).
-// It has no source code, so the code cannot leak into responses or logs.
+// Verdict is the result of an evaluation (CON-01).
+type Verdict string
+
+// Verdicts of CON-01.
+const (
+	VerdictAccepted            Verdict = "ACCEPTED"
+	VerdictWrongAnswer         Verdict = "WRONG_ANSWER"
+	VerdictCompilationError    Verdict = "COMPILATION_ERROR"
+	VerdictRuntimeError        Verdict = "RUNTIME_ERROR"
+	VerdictTimeLimitExceeded   Verdict = "TIME_LIMIT_EXCEEDED"
+	VerdictMemoryLimitExceeded Verdict = "MEMORY_LIMIT_EXCEEDED"
+	VerdictOutputLimitExceeded Verdict = "OUTPUT_LIMIT_EXCEEDED"
+	VerdictInternalError       Verdict = "INTERNAL_ERROR"
+)
+
+// Submission is a stored submission. The API returns it (SPEC-F06 FR-07) and
+// the judge evaluates it. It has no source code, so the code cannot leak into
+// responses or logs.
 type Submission struct {
 	ID        uuid.UUID
 	ProblemID uuid.UUID
 	State     State
-	Verdict   *string // nil until the submission is COMPLETED or FAILED
+	Verdict   *Verdict // nil until the submission is COMPLETED or FAILED
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -45,6 +61,11 @@ type NewSubmission struct {
 	UserID     uuid.UUID
 	ProblemID  uuid.UUID
 	SourceCode string
+}
+
+// Result is the outcome of one evaluation run.
+type Result struct {
+	Verdict Verdict
 }
 
 var (

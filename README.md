@@ -134,6 +134,7 @@ cp .env.example .env.local # fill in public Auth0 SPA settings (git-ignored)
 npm ci # install the exact versions from package-lock.json
 npm run build # type-check and build into web/dist/
 npm run dev # optional: start the server (proxies /api/ to http://localhost:8080)
+npm run dev:fixtures # optional: start the server with catalogue fixtures, no API needed
 ```
 
 For local sign-in with Auth0, see [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) for the SPA, API, and environment variable setup.
@@ -165,9 +166,22 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | Lint | `golangci-lint` with [`.golangci.yml`](.golangci.yml) |
 | Unit tests | `go test -race -cover ./...`, frontend `npm run test:coverage`, SonarQube scan |
 | Frontend build | `npm ci`, `npm run lint`, `npm test` and `npm run build` in `web/` |
+| OpenAPI contract | Redocly CLI `lint` of [`api/openapi.yaml`](api/openapi.yaml) with [`redocly.yaml`](redocly.yaml) |
 | Dependency checks | `go mod verify`, `go mod tidy` diff |
 | Known vulnerabilities | `govulncheck` |
 | Container image (`api`, `orchestrator`) | `docker build` and Trivy image scan |
+
+#### Validate the OpenAPI contract locally
+
+Run the same check as CI from the repository root. It needs only Docker:
+
+```bash
+docker run --rm -v "${PWD}:/spec:ro" -w /spec redocly/cli:2.99.0@sha256:6f343e8c70bb5a1419abe420ab89f83d644acfbadd9a87ac90fb0699f5ec121b lint
+```
+
+In Git Bash on Windows, put `MSYS_NO_PATHCONV=1` before the command.
+
+The command fails on malformed YAML, an invalid OpenAPI structure or an unresolved `$ref`, and prints the file, the line and the rule. Warnings do not fail it. Rules are set in [`redocly.yaml`](redocly.yaml). The Redocly CLI version is pinned by tag and digest here and in [`ci.yml`](.github/workflows/ci.yml): change both together.
 
 ## Documentation
 
@@ -184,6 +198,8 @@ They are defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) and [
 | [docs/architecture/logging.md](docs/architecture/logging.md) | Structured logging, request IDs and middleware order |
 | [docs/architecture/http-server.md](docs/architecture/http-server.md) | HTTP server configuration, health endpoints and shutdown |
 | [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) | Local Auth0 development setup for the web SPA and Go API |
+| [docs/architecture/retry.md](docs/architecture/retry.md) | Shared retry helper with exponential backoff, random jitter and per-attempt timeouts |
+| [docs/testing/mocking.md](docs/testing/mocking.md) | Automated Go interface mock generation with mockery and testify |
 
 ## Project Status
 
