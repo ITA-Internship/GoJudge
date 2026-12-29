@@ -134,6 +134,7 @@ cp .env.example .env.local # fill in public Auth0 SPA settings (git-ignored)
 npm ci # install the exact versions from package-lock.json
 npm run build # type-check and build into web/dist/
 npm run dev # optional: start the server (proxies /api/ to http://localhost:8080)
+npm run dev:fixtures # optional: start the server with catalogue fixtures, no API needed
 ```
 
 For local sign-in with Auth0, see [docs/architecture/auth0-setup.md](docs/architecture/auth0-setup.md) for the SPA, API, and environment variable setup.
