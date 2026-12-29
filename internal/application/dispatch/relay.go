@@ -54,7 +54,9 @@ func (r *Relay) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-
+			if _, err := r.ProcessOnce(ctx); err != nil && ctx.Err() == nil {
+				r.logger.Error("outbox relay batch failed", "error", err)
+			}
 		}
 	}
 }
