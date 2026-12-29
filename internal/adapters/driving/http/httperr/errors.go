@@ -7,7 +7,14 @@ import (
 
 const (
 	CodeUnauthorized       = "unauthorized"
+	CodeForbidden          = "forbidden"
 	CodeServiceUnavailable = "service_unavailable"
+)
+
+// Messages shared by several handlers.
+const (
+	MessageAuthenticationRequired = "Authentication required."
+	MessageForbidden              = "You do not have permission to perform this action."
 )
 
 type envelope struct {
