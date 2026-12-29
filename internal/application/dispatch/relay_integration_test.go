@@ -19,7 +19,7 @@ import (
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/rabbitmq"
-	"github.com/ITA-Internship/GoJudge/internal/application/submit"
+	submissionapp "github.com/ITA-Internship/GoJudge/internal/application/submission"
 	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
 	"github.com/ITA-Internship/GoJudge/internal/retry"
 )
@@ -250,7 +250,10 @@ func itSameEvent(t *testing.T, got, want submission.SubmissionDispatchEvent) {
 
 func TestRelayIntegration_SubmitStoresSubmissionAndEventTogether(t *testing.T) {
 	env := newITEnv(t)
-	svc := submit.NewService(env.subs, env.outbox, env.tx)
+	svc, err := submissionapp.NewService(env.subs, env.outbox, env.tx)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
 
 	created, err := svc.Create(t.Context(), env.newSubmission(t))
 	if err != nil {
@@ -269,7 +272,10 @@ func TestRelayIntegration_SubmitStoresSubmissionAndEventTogether(t *testing.T) {
 
 func TestRelayIntegration_OutboxWriteFailureStoresNothing(t *testing.T) {
 	env := newITEnv(t)
-	svc := submit.NewService(env.subs, env.outbox, env.tx)
+	svc, err := submissionapp.NewService(env.subs, env.outbox, env.tx)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
 	in := env.newSubmission(t)
 	env.exec(t, `ALTER TABLE submission_outbox ADD CONSTRAINT it_reject CHECK (false) NOT VALID`)
 
@@ -634,7 +640,10 @@ func TestRelayIntegration_DispatchesToRabbitMQ(t *testing.T) {
 		t.Fatalf("QueuePurge: %v", err)
 	}
 
-	svc := submit.NewService(env.subs, env.outbox, env.tx)
+	svc, err := submissionapp.NewService(env.subs, env.outbox, env.tx)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
 	created, err := svc.Create(t.Context(), env.newSubmission(t))
 	if err != nil {
 		t.Fatalf("Create: %v", err)

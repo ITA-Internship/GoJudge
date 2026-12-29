@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"github.com/ITA-Internship/GoJudge/internal/domain/submission"
+	"github.com/ITA-Internship/GoJudge/internal/ports"
 )
 
 func validInput() submission.NewSubmission {
@@ -47,7 +48,7 @@ func TestNewService_RequiresDependencies(t *testing.T) {
 		name   string
 		repo   submission.Repository
 		outbox submission.OutboxRepository
-		tx     *MockManager
+		tx     ports.Manager
 		want   error
 	}{
 		{name: "nil repo", repo: nil, outbox: outbox, tx: tx, want: ErrNilRepository},
