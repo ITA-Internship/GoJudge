@@ -23,7 +23,7 @@ type userDTO struct {
 func MeHandler(w http.ResponseWriter, r *http.Request) {
 	userProfile, ok := auth.UserFromContext(r.Context())
 	if !ok {
-		httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, "Authentication required.")
+		httperr.Write(w, http.StatusUnauthorized, httperr.CodeUnauthorized, httperr.MessageAuthenticationRequired)
 		return
 	}
 
