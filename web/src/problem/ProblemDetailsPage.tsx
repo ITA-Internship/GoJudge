@@ -33,8 +33,8 @@ function getWorkspaceMetrics(el: HTMLElement | null) {
     return null
   }
   const style = window.getComputedStyle(el)
-  const padLeft = parseFloat(style.paddingLeft) || 0
-  const padRight = parseFloat(style.paddingRight) || 0
+  const padLeft = Number.parseFloat(style.paddingLeft) || 0
+  const padRight = Number.parseFloat(style.paddingRight) || 0
   const contentWidth = el.clientWidth - padLeft - padRight
   if (contentWidth <= 0) {
     return null
