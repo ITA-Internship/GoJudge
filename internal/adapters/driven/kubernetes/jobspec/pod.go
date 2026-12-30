@@ -28,6 +28,9 @@ const (
 
 	// compileBudgetEnv carries the compile budget, in milliseconds, to the runner
 	compileBudgetEnv = "GOJUDGE_COMPILE_BUDGET_MS"
+
+	// outputLimitEnv carries the output limit, in bytes, to the runner
+	outputLimitEnv = "GOJUDGE_OUTPUT_LIMIT_BYTES"
 )
 
 func podSpec(c Config, limits problem.Limits) corev1.PodSpec {
@@ -78,6 +81,7 @@ func podSpec(c Config, limits problem.Limits) corev1.PodSpec {
 			Env: []corev1.EnvVar{
 				{Name: timeLimitEnv, Value: strconv.FormatInt(limits.Time.Milliseconds(), 10)},
 				{Name: compileBudgetEnv, Value: strconv.FormatInt(c.CompileBudget.Milliseconds(), 10)},
+				{Name: outputLimitEnv, Value: strconv.FormatInt(c.OutputLimit.Value(), 10)},
 				// the root filesystem is read-only, so Go may write only under /tmp
 				{Name: "HOME", Value: tmpMountPath},
 				{Name: "GOTMPDIR", Value: tmpMountPath},

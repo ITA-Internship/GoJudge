@@ -2,7 +2,6 @@ package jobspec
 
 import (
 	"slices"
-	"strconv"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -112,21 +111,15 @@ func TestPodSpec_Security(t *testing.T) {
 	}
 }
 
-func TestPodSpec_PassesTimeLimit(t *testing.T) {
-	l := validLimits()
-	pod := podSpec(validConfig(), l)
-
-	want := corev1.EnvVar{Name: "GOJUDGE_TIME_LIMIT_MS", Value: strconv.FormatInt(l.Time.Milliseconds(), 10)}
-
-	if !slices.Contains(pod.Containers[0].Env, want) {
-		t.Errorf("Env = %v, want it to contain %v", pod.Containers[0].Env, want)
-	}
-}
-
-func TestPodSpec_GoWritesOnlyToTmp(t *testing.T) {
+func TestPodSpec_Env(t *testing.T) {
 	env := podSpec(validConfig(), validLimits()).Containers[0].Env
 
 	for _, want := range []corev1.EnvVar{
+		// limits for the runner
+		{Name: "GOJUDGE_TIME_LIMIT_MS", Value: "2000"},
+		{Name: "GOJUDGE_COMPILE_BUDGET_MS", Value: "20000"},
+		{Name: "GOJUDGE_OUTPUT_LIMIT_BYTES", Value: "1048576"},
+		// Go may write only under /tmp
 		{Name: "HOME", Value: "/tmp"},
 		{Name: "GOTMPDIR", Value: "/tmp"},
 		{Name: "GOCACHE", Value: "/tmp/go-build"},
@@ -134,15 +127,5 @@ func TestPodSpec_GoWritesOnlyToTmp(t *testing.T) {
 		if !slices.Contains(env, want) {
 			t.Errorf("Env = %v, want it to contain %v", env, want)
 		}
-	}
-}
-
-func TestPodSpec_PassesCompileBudget(t *testing.T) {
-	env := podSpec(validConfig(), validLimits()).Containers[0].Env
-
-	want := corev1.EnvVar{Name: "GOJUDGE_COMPILE_BUDGET_MS", Value: "20000"}
-
-	if !slices.Contains(env, want) {
-		t.Errorf("Env = %v, want it to contain %v", env, want)
 	}
 }

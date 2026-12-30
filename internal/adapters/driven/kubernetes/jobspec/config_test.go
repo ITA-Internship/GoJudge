@@ -21,6 +21,7 @@ func validConfig() Config {
 		MaxMemoryLimit:   resource.MustParse("512Mi"),
 		CPULimit:         resource.MustParse("1"),
 		TmpSizeLimit:     resource.MustParse("256Mi"),
+		OutputLimit:      resource.MustParse("1Mi"),
 		StartupBudget:    10 * time.Second,
 		CompileBudget:    20 * time.Second,
 		TTLAfterFinished: 5 * time.Minute,
@@ -67,6 +68,7 @@ func TestConfigValidate_Invalid(t *testing.T) {
 		{"negative cpu limit", func(c *Config) { c.CPULimit = resource.MustParse("-1") }, "CPU limit must be greater than zero"},
 		{"no tmp size limit", func(c *Config) { c.TmpSizeLimit = resource.Quantity{} }, "tmp size limit must be greater than zero"},
 		{"no compile budget", func(c *Config) { c.CompileBudget = 0 }, "compile budget must be greater than zero"},
+		{"no output limit", func(c *Config) { c.OutputLimit = resource.Quantity{} }, "output limit must be greater than zero"},
 	}
 
 	for _, tc := range tests {
