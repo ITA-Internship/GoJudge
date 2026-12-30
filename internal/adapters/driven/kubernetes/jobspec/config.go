@@ -25,7 +25,8 @@ type Config struct {
 	MaxMemoryLimit   resource.Quantity
 	CPULimit         resource.Quantity
 	TmpSizeLimit     resource.Quantity
-	StartupBudget    time.Duration // Pod startup and compilation, added to the problem time limit
+	StartupBudget    time.Duration // Pod startup
+	CompileBudget    time.Duration // compilation, separate from the problem time limit
 	TTLAfterFinished time.Duration
 }
 
@@ -35,6 +36,7 @@ func (c Config) Validate() error {
 		notEmpty("image", c.Image),
 		positiveDuration("max time limit", c.MaxTimeLimit),
 		positiveDuration("startup budget", c.StartupBudget),
+		positiveDuration("compile budget", c.CompileBudget),
 		positiveDuration("TTL after finished", c.TTLAfterFinished),
 		positiveQuantity("max memory limit", c.MaxMemoryLimit),
 		positiveQuantity("CPU limit", c.CPULimit),

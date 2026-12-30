@@ -1,6 +1,8 @@
 package jobspec
 
 import (
+	"strconv"
+
 	corev1 "k8s.io/api/core/v1"
 
 	"github.com/ITA-Internship/GoJudge/internal/domain/problem"
@@ -19,6 +21,13 @@ const (
 	// tmpVolumeName is the size-limited emptyDir mounted at tmpMountPath
 	tmpVolumeName = "tmp"
 	tmpMountPath  = "/tmp"
+
+	// timeLimitEnv carries the test time limit, in milliseconds, to the runner.
+	// The name and format have to be agreed with the runner image (INF-12b).
+	timeLimitEnv = "GOJUDGE_TIME_LIMIT_MS"
+
+	// compileBudgetEnv carries the compile budget, in milliseconds, to the runner
+	compileBudgetEnv = "GOJUDGE_COMPILE_BUDGET_MS"
 )
 
 func podSpec(c Config, limits problem.Limits) corev1.PodSpec {
@@ -66,6 +75,14 @@ func podSpec(c Config, limits problem.Limits) corev1.PodSpec {
 				Name:      tmpVolumeName,
 				MountPath: tmpMountPath,
 			}},
+			Env: []corev1.EnvVar{
+				{Name: timeLimitEnv, Value: strconv.FormatInt(limits.Time.Milliseconds(), 10)},
+				{Name: compileBudgetEnv, Value: strconv.FormatInt(c.CompileBudget.Milliseconds(), 10)},
+				// the root filesystem is read-only, so Go may write only under /tmp
+				{Name: "HOME", Value: tmpMountPath},
+				{Name: "GOTMPDIR", Value: tmpMountPath},
+				{Name: "GOCACHE", Value: tmpMountPath + "/go-build"},
+			},
 		}},
 	}
 }

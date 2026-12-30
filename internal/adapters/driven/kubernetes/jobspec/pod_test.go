@@ -2,6 +2,7 @@ package jobspec
 
 import (
 	"slices"
+	"strconv"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -108,5 +109,40 @@ func TestPodSpec_Security(t *testing.T) {
 	}
 	if sc.Capabilities == nil || !slices.Contains(sc.Capabilities.Drop, "ALL") {
 		t.Error("all capabilities must be dropped")
+	}
+}
+
+func TestPodSpec_PassesTimeLimit(t *testing.T) {
+	l := validLimits()
+	pod := podSpec(validConfig(), l)
+
+	want := corev1.EnvVar{Name: "GOJUDGE_TIME_LIMIT_MS", Value: strconv.FormatInt(l.Time.Milliseconds(), 10)}
+
+	if !slices.Contains(pod.Containers[0].Env, want) {
+		t.Errorf("Env = %v, want it to contain %v", pod.Containers[0].Env, want)
+	}
+}
+
+func TestPodSpec_GoWritesOnlyToTmp(t *testing.T) {
+	env := podSpec(validConfig(), validLimits()).Containers[0].Env
+
+	for _, want := range []corev1.EnvVar{
+		{Name: "HOME", Value: "/tmp"},
+		{Name: "GOTMPDIR", Value: "/tmp"},
+		{Name: "GOCACHE", Value: "/tmp/go-build"},
+	} {
+		if !slices.Contains(env, want) {
+			t.Errorf("Env = %v, want it to contain %v", env, want)
+		}
+	}
+}
+
+func TestPodSpec_PassesCompileBudget(t *testing.T) {
+	env := podSpec(validConfig(), validLimits()).Containers[0].Env
+
+	want := corev1.EnvVar{Name: "GOJUDGE_COMPILE_BUDGET_MS", Value: "20000"}
+
+	if !slices.Contains(env, want) {
+		t.Errorf("Env = %v, want it to contain %v", env, want)
 	}
 }
