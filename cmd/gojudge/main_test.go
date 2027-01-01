@@ -43,17 +43,31 @@ func TestRun_StartupErrors(t *testing.T) {
 		{"zero shutdown timeout", map[string]string{httpserver.EnvShutdownTimeout: "0s"}, "ShutdownTimeout"},
 		{"unparsable duration", map[string]string{httpserver.EnvReadTimeout: "fast"}, httpserver.EnvReadTimeout},
 		{"address without port", map[string]string{httpserver.EnvAddr: "localhost"}, "not host:port"},
-		{"no app variables", map[string]string{}, "DATABASE_URL, GOJUDGE_AUTH0_ISSUER, GOJUDGE_AUTH0_AUDIENCE"},
+		{"no app variables", map[string]string{}, "DATABASE_URL, GOJUDGE_AUTH0_ISSUER, GOJUDGE_AUTH0_AUDIENCE, RABBITMQ_URL"},
 		{"blank audience", map[string]string{
 			envDatabaseURL:   "postgres://localhost/gojudge",
 			envAuth0Issuer:   "https://tenant.example.com/",
 			envAuth0Audience: "  ",
+			envRabbitMQURL:   "amqp://gojudge:change-me@localhost:5672/",
 		}, envAuth0Audience},
 		{"issuer is not a URL", map[string]string{
 			envDatabaseURL:   "postgres://localhost/gojudge",
 			envAuth0Issuer:   "tenant.example.com",
 			envAuth0Audience: "https://gojudge-api",
+			envRabbitMQURL:   "amqp://gojudge:change-me@localhost:5672/",
 		}, "issuer must be"},
+		{"blank rabbitmq url", map[string]string{
+			envDatabaseURL:   "postgres://localhost/gojudge",
+			envAuth0Issuer:   "https://tenant.example.com/",
+			envAuth0Audience: "https://gojudge-api",
+			envRabbitMQURL:   "  ",
+		}, envRabbitMQURL},
+		{"invalid rabbitmq url scheme", map[string]string{
+			envDatabaseURL:   "postgres://localhost/gojudge",
+			envAuth0Issuer:   "https://tenant.example.com/",
+			envAuth0Audience: "https://gojudge-api",
+			envRabbitMQURL:   "http://localhost:5672/",
+		}, "URL scheme must be amqp or amqps"},
 	}
 
 	for _, tc := range tests {
