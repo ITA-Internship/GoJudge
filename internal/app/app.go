@@ -5,6 +5,7 @@
 package app
 
 import (
+	"context"
 	"log/slog"
 	"net/http"
 
@@ -12,6 +13,7 @@ import (
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/auth0"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/rabbitmq"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/userbridge"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/handlers"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
@@ -23,7 +25,7 @@ import (
 
 // NewServer builds the API server with all its routes and readiness checks.
 // It does not listen. The caller owns pool and closes it.
-func NewServer(serverCfg httpserver.Config, authCfg auth0.Config, pool *pgxpool.Pool, logger *slog.Logger) (*httpserver.Server, error) {
+func NewServer(serverCfg httpserver.Config, authCfg auth0.Config, pool *pgxpool.Pool, rmqCfg rabbitmq.Config, logger *slog.Logger) (*httpserver.Server, error) {
 	authenticator, err := newAuthenticator(authCfg, pool)
 	if err != nil {
 		return nil, err
@@ -43,6 +45,9 @@ func NewServer(serverCfg httpserver.Config, authCfg auth0.Config, pool *pgxpool.
 		return nil, err
 	}
 	srv.AddReadinessCheck("postgres", pool.Ping)
+	srv.AddReadinessCheck("rabbitmq", func(ctx context.Context) error {
+		return rabbitmq.Ping(ctx, rmqCfg.URL)
+	})
 
 	// Every route below needs a valid token.
 	authenticated := srv.Router().With(middleware.Authenticate(authenticator, logger))

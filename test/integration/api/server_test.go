@@ -6,12 +6,14 @@ import (
 	"bytes"
 	"log/slog"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/auth0"
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/rabbitmq"
 	"github.com/ITA-Internship/GoJudge/internal/app"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
@@ -34,11 +36,17 @@ func newTestAPI(t *testing.T) testAPI {
 	pool := testdb.New(t)
 	idp := newFakeAuth0(t)
 
+	rmqURL := os.Getenv("TEST_RABBITMQ_URL")
+	if rmqURL == "" {
+		t.Fatal("TEST_RABBITMQ_URL is required for integration tests")
+	}
+	rmqCfg := rabbitmq.Config{URL: rmqURL}
+
 	logs := &syncBuffer{}
 	logger := observability.NewLogger(logs, slog.LevelDebug)
 	authCfg := auth0.DefaultConfig(idp.issuer, audience)
 	authCfg.AllowInsecureHTTPForTesting = true // The fake issuer is a local http server.
-	srv, err := app.NewServer(httpserver.DefaultConfig(), authCfg, pool, logger)
+	srv, err := app.NewServer(httpserver.DefaultConfig(), authCfg, pool, rmqCfg, logger)
 	if err != nil {
 		t.Fatalf("build server: %v", err)
 	}

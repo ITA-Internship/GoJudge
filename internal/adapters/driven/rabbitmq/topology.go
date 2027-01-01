@@ -1,8 +1,10 @@
 package rabbitmq
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -77,4 +79,20 @@ func DeclareTopology(amqpURL string) error {
 	}
 
 	return nil
+}
+
+func Ping(ctx context.Context, amqpURL string) error {
+	conn, err := amqp.DialConfig(amqpURL, amqp.Config{
+		Dial: func(network, addr string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, addr)
+		},
+	})
+	if err != nil {
+		if _, ok := errors.AsType[*url.Error](err); ok {
+			return errors.New("rabbitmq ping: invalid AMQP URL")
+		}
+		return fmt.Errorf("rabbitmq ping: %w", err)
+	}
+	return conn.Close()
 }
