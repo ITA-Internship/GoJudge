@@ -48,13 +48,13 @@ func TestRun_StartupErrors(t *testing.T) {
 			envDatabaseURL:   "postgres://localhost/gojudge",
 			envAuth0Issuer:   "https://tenant.example.com/",
 			envAuth0Audience: "  ",
-			envRabbitMQURL:   "amqp://gojudge:change-me@localhost:5672/",
+			envRabbitMQURL:   "amqp://localhost:5672/",
 		}, envAuth0Audience},
 		{"issuer is not a URL", map[string]string{
 			envDatabaseURL:   "postgres://localhost/gojudge",
 			envAuth0Issuer:   "tenant.example.com",
 			envAuth0Audience: "https://gojudge-api",
-			envRabbitMQURL:   "amqp://gojudge:change-me@localhost:5672/",
+			envRabbitMQURL:   "amqp://localhost:5672/",
 		}, "issuer must be"},
 		{"blank rabbitmq url", map[string]string{
 			envDatabaseURL:   "postgres://localhost/gojudge",
