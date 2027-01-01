@@ -377,7 +377,7 @@ The spikes test these decisions. They stay **Provisional** until the spike repor
 | DEC-10 | Run-samples uses the same isolated execution path as submit | Assumption | Sprint 4 | SPK-01 result and SPEC-F05. Must be confirmed; security-sensitive. |
 | DEC-11 | Database migration tool | Open | Sprint 2 | Engineering ADR. No spike needed. Not in the proposal. |
 | DEC-12 | Dispatch consistency between database write and message publish | Open | **Start of Sprint 3** (30 Nov 2026; F06-02 depends on it) | SPK-03 report. Reliability requirement in proposal §6. Not in the proposal's §12 table. |
-| DEC-13 | Editor session-preservation mechanism | Open | Sprint 3 (in SPEC-F04) | Product input, recorded in the spec. Not in the proposal's §12 table. |
+| DEC-13 | Editor session-preservation mechanism | Approved | Sprint 3 (in SPEC-F04) | Mentor decision, 1 January 2027: browser `sessionStorage`, no backend API. Recorded in SPEC-F04 §6. Not in the proposal's §12 table. |
 
 ### 6.4 Notes
 
