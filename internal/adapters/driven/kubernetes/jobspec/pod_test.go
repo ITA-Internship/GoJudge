@@ -110,3 +110,22 @@ func TestPodSpec_Security(t *testing.T) {
 		t.Error("all capabilities must be dropped")
 	}
 }
+
+func TestPodSpec_Env(t *testing.T) {
+	env := podSpec(validConfig(), validLimits()).Containers[0].Env
+
+	for _, want := range []corev1.EnvVar{
+		// limits for the runner
+		{Name: "GOJUDGE_TIME_LIMIT_MS", Value: "2000"},
+		{Name: "GOJUDGE_COMPILE_BUDGET_MS", Value: "20000"},
+		{Name: "GOJUDGE_OUTPUT_LIMIT_BYTES", Value: "1048576"},
+		// Go may write only under /tmp
+		{Name: "HOME", Value: "/tmp"},
+		{Name: "GOTMPDIR", Value: "/tmp"},
+		{Name: "GOCACHE", Value: "/tmp/go-build"},
+	} {
+		if !slices.Contains(env, want) {
+			t.Errorf("Env = %v, want it to contain %v", env, want)
+		}
+	}
+}

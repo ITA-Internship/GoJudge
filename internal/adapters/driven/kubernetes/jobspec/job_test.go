@@ -53,7 +53,7 @@ func TestBuildJob(t *testing.T) {
 		t.Errorf("BackoffLimit = %v, want 0", job.Spec.BackoffLimit)
 	}
 	if job.Spec.ActiveDeadlineSeconds == nil || *job.Spec.ActiveDeadlineSeconds != 32 {
-		t.Errorf("ActiveDeadlineSeconds = %v, want 32 (2s time limit + 30s startup budget)", job.Spec.ActiveDeadlineSeconds)
+		t.Errorf("ActiveDeadlineSeconds = %v, want 32 (2s time limit + 10s startup + 20s compile budget)", job.Spec.ActiveDeadlineSeconds)
 	}
 	if job.Spec.TTLSecondsAfterFinished == nil || *job.Spec.TTLSecondsAfterFinished != 300 {
 		t.Errorf("TTLSecondsAfterFinished = %v, want 300", job.Spec.TTLSecondsAfterFinished)

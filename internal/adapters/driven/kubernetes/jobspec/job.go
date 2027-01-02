@@ -54,7 +54,7 @@ func (b *Builder) BuildJob(sub submission.Submission, limits problem.Limits) (*b
 		},
 		Spec: batchv1.JobSpec{
 			BackoffLimit:            new(int32(0)), // retries are done by judge, not by Kubernetes
-			ActiveDeadlineSeconds:   new(int64(seconds(limits.Time + b.config.StartupBudget))),
+			ActiveDeadlineSeconds:   new(int64(seconds(b.config.StartupBudget + b.config.CompileBudget + limits.Time))),
 			TTLSecondsAfterFinished: new(int32(seconds(b.config.TTLAfterFinished))),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
