@@ -12,3 +12,9 @@ type SubmissionDispatchEvent struct {
 	UserID       uuid.UUID
 	SubmittedAt  time.Time
 }
+
+type OutboxEvent struct {
+	ID       uuid.UUID
+	Event    SubmissionDispatchEvent
+	Attempts int
+}

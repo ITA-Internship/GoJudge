@@ -13,7 +13,9 @@ import (
 	"syscall"
 
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/postgres"
+	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/rabbitmq"
 	"github.com/ITA-Internship/GoJudge/internal/app"
+	"github.com/ITA-Internship/GoJudge/internal/application/dispatch"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
 	"github.com/ITA-Internship/GoJudge/internal/observability"
 )
@@ -48,7 +50,35 @@ func run(ctx context.Context, lookup httpserver.LookupFunc, out io.Writer) error
 	}
 	defer pool.Close()
 
-	srv, err := app.NewServer(cfg.Server, cfg.Auth0, pool, logger)
+	publisher, err := rabbitmq.NewSubmissionEventPublisher(cfg.RabbitMQ.URL, nil)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := publisher.Close(); closeErr != nil {
+			logger.Error("rabbitmq publisher close failed", slog.Any("error", closeErr))
+		}
+	}()
+
+	outboxRepo := postgres.NewOutboxRepository(pool)
+	txManager := postgres.NewTxManager(pool)
+
+	relay := dispatch.NewRelay(outboxRepo, publisher, txManager, cfg.Dispatch, logger)
+
+	relayCtx, cancelRelay := context.WithCancel(ctx)
+	relayDone := make(chan struct{})
+	go func() {
+		defer close(relayDone)
+		if err := relay.Run(relayCtx); err != nil && errors.Is(err, context.Canceled) {
+			logger.Error("outbox relay stopped with error", slog.Any("error", err))
+		}
+	}()
+	defer func() {
+		cancelRelay()
+		<-relayDone
+	}()
+
+	srv, err := app.NewServer(cfg.Server, cfg.Auth0, pool, cfg.RabbitMQ, logger)
 	if err != nil {
 		return err
 	}
