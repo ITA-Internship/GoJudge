@@ -72,6 +72,14 @@ body {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 7px;
 }
 
 .brand-mark {
@@ -176,9 +184,14 @@ body {
 .workspace {
   display: grid;
   flex: 1;
-  grid-template-columns: var(--side-width, 380px) 8px minmax(0, 1fr);
+  grid-template-columns: clamp(var(--side-min-width, 280px), var(--side-width, 440px), calc(100% - 8px - 360px)) 8px
+    minmax(360px, 1fr);
   min-height: 0;
   padding: 8px;
+}
+
+.app .workspace {
+  --side-min-width: 260px;
 }
 
 .card {
@@ -245,7 +258,8 @@ body {
 
 .splitter:hover::after,
 .splitter:focus-visible::after,
-.app-resizing .splitter::after {
+.app-resizing .splitter::after,
+.workspace-resizing .splitter::after {
   background: var(--accent);
 }
 
@@ -253,12 +267,25 @@ body {
   outline: none;
 }
 
-.app-resizing {
+.app-resizing,
+.workspace-resizing {
   cursor: col-resize;
   user-select: none;
 }
 
 /* Problem side panel */
+
+.card-back-link {
+  margin-left: auto;
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+}
+
+.card-back-link:hover {
+  color: var(--text);
+}
 
 .problem-body {
   flex: 1;
@@ -281,10 +308,13 @@ body {
 }
 
 .tag {
+  display: inline-flex;
+  align-items: center;
   padding: 2px 10px;
   font-size: 0.75rem;
   font-weight: 500;
   color: var(--muted);
+  white-space: nowrap;
   background: var(--surface-3);
   border-radius: 999px;
 }
@@ -292,6 +322,25 @@ body {
 .tag-accent {
   color: var(--accent);
   background: var(--accent-soft);
+}
+
+.difficulty-badge {
+  font-weight: 600;
+}
+
+.difficulty-easy {
+  color: var(--ok);
+  background: var(--ok-soft);
+}
+
+.difficulty-medium {
+  color: var(--notice);
+  background: var(--notice-soft);
+}
+
+.difficulty-hard {
+  color: var(--error);
+  background: var(--error-soft);
 }
 
 .problem-text {
@@ -327,6 +376,111 @@ body {
   font-family: var(--mono);
   font-size: 0.8rem;
   text-align: right;
+  word-break: break-word;
+}
+
+/* Problem statement Markdown */
+
+.statement {
+  color: #d4d8de;
+  font-size: 0.92rem;
+  line-height: 1.6;
+}
+
+.statement > :first-child {
+  margin-top: 0;
+}
+
+.statement > :last-child {
+  margin-bottom: 0;
+}
+
+.statement h2,
+.statement h3,
+.statement h4,
+.statement h5,
+.statement h6 {
+  margin: 1.25em 0 0.5em;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.statement h2 {
+  font-size: 1.1rem;
+}
+
+.statement h3 {
+  font-size: 0.98rem;
+}
+
+.statement h4,
+.statement h5,
+.statement h6 {
+  font-size: 0.92rem;
+}
+
+.statement p {
+  margin: 0 0 0.85em;
+}
+
+.statement ul,
+.statement ol {
+  margin: 0 0 0.9em;
+  padding-left: 1.35rem;
+}
+
+.statement li + li {
+  margin-top: 0.3em;
+}
+
+.statement code {
+  padding: 1px 5px;
+  font-family: var(--mono);
+  font-size: 0.82rem;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.statement pre {
+  margin: 0 0 1em;
+  padding: 12px 14px;
+  overflow-x: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.statement pre code {
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.statement blockquote {
+  margin: 0 0 0.9em;
+  padding: 6px 12px;
+  color: var(--muted);
+  border-left: 3px solid var(--border-strong);
+}
+
+.statement a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.statement a:hover {
+  color: var(--accent-hover);
+}
+
+.statement-image-alt {
+  color: var(--muted);
+  font-style: italic;
 }
 
 /* Controls */
@@ -454,6 +608,89 @@ button:focus-visible {
   border-radius: 50%;
 }
 
+.editor-gate {
+  gap: 10px;
+}
+
+.editor-gate-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.editor-gate-hint {
+  max-width: 340px;
+  font-size: 0.88rem;
+  color: var(--muted);
+}
+
+/* Full-page problem states */
+
+.page-state {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+}
+
+.page-state-card {
+  width: 100%;
+  max-width: 480px;
+  padding: 28px 24px;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.page-state-title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+.page-state-text {
+  margin: 0;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+
+.page-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.action-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 16px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+
+.action-link:hover {
+  background: #2b313c;
+}
+
+.action-link:focus-visible,
+.card-back-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .editor-notice,
 .editor-alert {
   flex: none;
@@ -533,9 +770,11 @@ button:focus-visible {
   min-height: 100vh;
 }
 
-a.brand {
-  color: inherit;
-  text-decoration: none;
+@media (min-width: 821px) {
+  .page-workspace {
+    height: 100vh;
+    min-height: 560px;
+  }
 }
 
 .catalogue {
@@ -584,8 +823,7 @@ a.brand {
 }
 
 .catalogue-search input:focus-visible,
-.catalogue a:focus-visible,
-a.brand:focus-visible {
+.catalogue a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -630,12 +868,6 @@ a.brand:focus-visible {
 .catalogue-table a:hover,
 .catalogue-table a:focus-visible {
   text-decoration: underline;
-}
-
-/* Difficulty column: digits of equal width, so ratings line up. */
-.catalogue-table td:nth-child(2) {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
 }
 
 .catalogue-table th:not(:first-child),
@@ -717,7 +949,7 @@ button:disabled {
 
   .catalogue-table th:not(:first-child),
   .catalogue-table td:not(:first-child) {
-    width: 84px;
+    width: 96px;
   }
 
   .field > span {

@@ -1,7 +1,9 @@
-import { useRef, useState, type CSSProperties } from 'react'
+import { useState } from 'react'
 import { AuthControls } from '../auth/AuthControls'
 import { EditorPanel } from '../editor/EditorPanel'
 import { utf8ByteLength } from '../editor/sourceRules'
+import { EditorStatusBar } from '../shared/EditorStatusBar'
+import { useWorkspaceSplit } from '../shared/useWorkspaceSplit'
 import {
   FAILING_PROBLEM_ID,
   FIXTURE_BLANK_POLICY,
@@ -11,8 +13,8 @@ import {
   fixtureLoadProblem,
 } from './problems'
 
-// Stub host page for the editor at /editor-preview, until F03-02 replaces it (issue #57).
-// It shows fixture problems only. There is no Run or Submit (F05, F06).
+// Dev-only host page for testing editor fixtures at /editor-preview (`npm run dev:fixtures`).
+// Not mounted or bundled in production builds.
 const PROBLEM_IDS = [...Object.keys(FIXTURE_PROBLEMS), FAILING_PROBLEM_ID]
 
 // What each fixture checks, shown in the side panel (SPEC-F04 acceptance criteria).
@@ -47,24 +49,18 @@ const FIXTURE_NOTES: Record<string, { check: string; expected: string }> = {
 
 const formatBytes = (n: number) => n.toLocaleString('en-US')
 
-// Width limits of the side panel; the editor keeps at least EDITOR_MIN_WIDTH.
+// Minimum width of the side panel; the editor keeps EDITOR_MIN_WIDTH.
 const SIDE_MIN_WIDTH = 260
-const EDITOR_MIN_WIDTH = 360
-const RESIZE_STEP = 24
+const DEFAULT_SIDE_WIDTH = 380
 
 function EditorPreviewPage() {
   const [problemId, setProblemId] = useState(PROBLEM_IDS[0])
   const [info, setInfo] = useState({ bytes: 0, blank: true })
   const note = FIXTURE_NOTES[problemId]
-  const usedPercent = Math.min(100, (info.bytes / FIXTURE_MAX_SOURCE_BYTES) * 100)
-  const workspace = useRef<HTMLElement>(null)
-  const [sideWidth, setSideWidth] = useState(380)
-  const [resizing, setResizing] = useState(false)
-
-  const resizeTo = (width: number) => {
-    const total = workspace.current?.clientWidth ?? 0
-    setSideWidth(Math.round(Math.max(SIDE_MIN_WIDTH, Math.min(width, total - EDITOR_MIN_WIDTH))))
-  }
+  const { workspaceRef, workspaceStyle, resizing, splitterProps } = useWorkspaceSplit({
+    defaultSideWidth: DEFAULT_SIDE_WIDTH,
+    sideMinWidth: SIDE_MIN_WIDTH,
+  })
 
   return (
     <div className={resizing ? 'app app-resizing' : 'app'}>
@@ -98,7 +94,7 @@ function EditorPreviewPage() {
         </div>
       </header>
 
-      <main ref={workspace} className="workspace" style={{ '--side-width': `${sideWidth}px` } as CSSProperties}>
+      <main ref={workspaceRef} className="workspace" style={workspaceStyle}>
         <aside className="card problem-card" aria-label="Fixture details">
           <div className="card-tabs">
             <span className="tab tab-active">Description</span>
@@ -127,31 +123,7 @@ function EditorPreviewPage() {
           </div>
         </aside>
 
-        <div
-          className="splitter"
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize panels"
-          aria-valuenow={sideWidth}
-          tabIndex={0}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            setResizing(true)
-          }}
-          onPointerMove={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              resizeTo(e.clientX - (workspace.current?.getBoundingClientRect().left ?? 0))
-            }
-          }}
-          onPointerUp={() => setResizing(false)}
-          onPointerCancel={() => setResizing(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-              e.preventDefault()
-              resizeTo(sideWidth + (e.key === 'ArrowLeft' ? -RESIZE_STEP : RESIZE_STEP))
-            }
-          }}
-        />
+        <div {...splitterProps} />
 
         <section className="card editor-card">
           <div className="card-tabs">
@@ -169,15 +141,7 @@ function EditorPreviewPage() {
               onContentChange={(text, blank) => setInfo({ bytes: utf8ByteLength(text), blank })}
             />
           </div>
-          <p className="status-bar" aria-live="polite">
-            <span className="size">
-              Size: {formatBytes(info.bytes)} / {formatBytes(FIXTURE_MAX_SOURCE_BYTES)} bytes
-              <span className="meter" aria-hidden="true">
-                <span style={{ width: `${usedPercent}%` }} />
-              </span>
-            </span>
-            <span className={info.blank ? 'pill pill-muted' : 'pill pill-ok'}>Blank: {info.blank ? 'yes' : 'no'}</span>
-          </p>
+          <EditorStatusBar bytes={info.bytes} maxBytes={FIXTURE_MAX_SOURCE_BYTES} blank={info.blank} />
         </section>
       </main>
     </div>

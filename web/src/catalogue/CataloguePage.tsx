@@ -7,7 +7,7 @@ import {
   type LoadCataloguePage,
   type SolvedState,
 } from './catalogueData'
-import { difficultyLabel } from './difficulty'
+import { DifficultyBadge } from '../shared/DifficultyBadge'
 import { problemPath } from '../routing/paths'
 
 /** SPEC-F02 FR-11: the server rejects a search longer than this after trimming. */
@@ -174,7 +174,9 @@ function CatalogueList({ request, result, onLoadMore, onRetry }: CatalogueListPr
               <td>
                 <Link to={problemPath(problem.id)}>{problem.title}</Link>
               </td>
-              <td>{difficultyLabel(problem.difficulty)}</td>
+              <td>
+                <DifficultyBadge difficulty={problem.difficulty} />
+              </td>
               <td>
                 <SolvedMarker state={problem.solvedState} />
               </td>

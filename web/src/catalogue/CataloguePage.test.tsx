@@ -34,14 +34,31 @@ afterEach(() => {
 })
 
 describe('CataloguePage', () => {
-  it('FR-16: shows title, difficulty and a link to the details, and no marker for unknown', async () => {
+  it('FR-16: shows title, difficulty badge and a link to the details, and no marker for unknown', async () => {
     renderPage(<CataloguePage loadPage={async () => page([problem('p1', { title: 'Two Sum', difficulty: 900 })])} />)
     expect(screen.getByText('Loading problems…')).toBeInTheDocument()
 
     const link = await screen.findByRole('link', { name: 'Two Sum' })
     expect(link).toHaveAttribute('href', '/problems/p1')
     const cells = within(link.closest('tr')!).getAllByRole('cell')
-    expect(cells.map((cell) => cell.textContent)).toEqual(['Two Sum', '900', ''])
+    expect(cells.map((cell) => cell.textContent)).toEqual(['Two Sum', 'Easy', ''])
+    const badge = within(cells[1]).getByText('Easy')
+    expect(badge).toHaveClass('difficulty-badge', 'difficulty-easy')
+    expect(badge).not.toHaveAttribute('title')
+  })
+
+  it('FR-16: renders Easy, Medium, and Hard badges for the corresponding difficulty ranges', async () => {
+    const problems = [
+      problem('easy', { title: 'Easy Task', difficulty: 1300 }),
+      problem('medium', { title: 'Medium Task', difficulty: 1500 }),
+      problem('hard', { title: 'Hard Task', difficulty: 2200 }),
+    ]
+    renderPage(<CataloguePage loadPage={async () => page(problems)} />)
+
+    const easyBadge = await screen.findByText('Easy')
+    expect(easyBadge).toHaveClass('difficulty-badge', 'difficulty-easy')
+    expect(screen.getByText('Medium')).toHaveClass('difficulty-badge', 'difficulty-medium')
+    expect(screen.getByText('Hard')).toHaveClass('difficulty-badge', 'difficulty-hard')
   })
 
   it('FR-16: shows a marker for the states that F02-04 will return', async () => {

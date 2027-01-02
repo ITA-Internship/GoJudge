@@ -1,6 +1,7 @@
 import { StrictMode, type ReactNode } from 'react'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AuthControls } from './AuthControls'
 import { AppAuthProvider } from './AuthProvider'
@@ -10,6 +11,7 @@ interface CapturedAuth0ProviderProps {
   clientId: string
   cacheLocation?: string
   authorizationParams?: { redirect_uri?: string; audience?: string }
+  onRedirectCallback?: (appState?: { returnTo?: unknown }) => void
   children?: ReactNode
 }
 
@@ -54,6 +56,19 @@ function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
+function LocationProbe() {
+  const location = useLocation()
+  return <output data-testid="location">{`${location.pathname}${location.search}${location.hash}`}</output>
+}
+
+function renderWithRouter(
+  ui: ReactNode,
+  { initialEntries = ['/'], strict = false }: { initialEntries?: string[]; strict?: boolean } = {},
+) {
+  const tree = <MemoryRouter initialEntries={initialEntries}>{ui}</MemoryRouter>
+  return render(strict ? <StrictMode>{tree}</StrictMode> : tree)
+}
+
 afterEach(() => {
   vi.restoreAllMocks()
   providerPropsSpy.mockReset()
@@ -68,7 +83,7 @@ describe('AppAuthProvider', () => {
   it('renders unconfigured state and logs only variable names when VITE_AUTH0_* are missing', () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={{}}>
         <AuthControls />
       </AppAuthProvider>,
@@ -80,7 +95,7 @@ describe('AppAuthProvider', () => {
   })
 
   it('configures Auth0Provider with memory cache and PKCE audience and delegates Sign in / Sign up', async () => {
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -94,19 +109,89 @@ describe('AppAuthProvider', () => {
       redirect_uri: window.location.origin,
       audience: 'https://gojudge-api',
     })
+    expect(props.onRedirectCallback).toEqual(expect.any(Function))
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(loginWithRedirectMock).toHaveBeenCalledWith()
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({ appState: { returnTo: '/' } })
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
-    expect(loginWithRedirectMock).toHaveBeenCalledWith({ authorizationParams: { screen_hint: 'signup' } })
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({
+      appState: { returnTo: '/' },
+      authorizationParams: { screen_hint: 'signup' },
+    })
+  })
+
+  it('passes the current problem route as returnTo and restores it after Auth0 callback', async () => {
+    const problemRoute = '/problems/d916c178-d2d9-4f44-96c3-44b5d33a9cfb?view=full#example'
+    renderWithRouter(
+      <AppAuthProvider env={VALID_ENV}>
+        <AuthControls />
+        <LocationProbe />
+      </AppAuthProvider>,
+      { initialEntries: [problemRoute] },
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({ appState: { returnTo: problemRoute } })
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign up' }))
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({
+      appState: { returnTo: problemRoute },
+      authorizationParams: { screen_hint: 'signup' },
+    })
+
+    const callback = providerPropsSpy.mock.calls[0][0].onRedirectCallback
+    expect(callback).toBeDefined()
+
+    act(() => {
+      callback?.({ returnTo: '/problems/941a0d6a-0f1b-4265-8d5c-40120718d37b' })
+    })
+    expect(screen.getByTestId('location')).toHaveTextContent('/problems/941a0d6a-0f1b-4265-8d5c-40120718d37b')
+  })
+
+  it.each([
+    'https://evil.example/steal',
+    '//evil.example/steal',
+    '/\\evil.example/steal',
+    'javascript:alert(1)',
+    'relative/path',
+    '',
+    undefined,
+  ])('falls back to / when onRedirectCallback receives unsafe returnTo %j', (unsafeReturnTo) => {
+    renderWithRouter(
+      <AppAuthProvider env={VALID_ENV}>
+        <LocationProbe />
+      </AppAuthProvider>,
+      { initialEntries: ['/problems/initial'] },
+    )
+
+    const callback = providerPropsSpy.mock.calls[0][0].onRedirectCallback
+    act(() => {
+      callback?.({ returnTo: unsafeReturnTo })
+    })
+
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/$/)
+  })
+
+  it('strips OAuth query parameters from returnTo before starting a new sign-in', async () => {
+    renderWithRouter(
+      <AppAuthProvider env={VALID_ENV}>
+        <AuthControls />
+      </AppAuthProvider>,
+      { initialEntries: ['/problems/123?error=access_denied&state=abc#section'] },
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({
+      appState: { returnTo: '/problems/123#section' },
+    })
   })
 
   it('stays in loading state while Auth0 initializes', () => {
     mockAuth0State = { isLoading: true, isAuthenticated: false }
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -128,7 +213,7 @@ describe('AppAuthProvider', () => {
       error: new Error('access_denied'),
     }
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -154,12 +239,11 @@ describe('AppAuthProvider', () => {
       }),
     )
 
-    render(
-      <StrictMode>
-        <AppAuthProvider env={VALID_ENV}>
-          <AuthControls />
-        </AppAuthProvider>
-      </StrictMode>,
+    renderWithRouter(
+      <AppAuthProvider env={VALID_ENV}>
+        <AuthControls />
+      </AppAuthProvider>,
+      { strict: true },
     )
 
     expect(await screen.findByText('Learner')).toBeInTheDocument()
@@ -185,7 +269,7 @@ describe('AppAuthProvider', () => {
       jsonResponse({ id: 'u-1', email: 'learner@example.com', display_name: 'Learner', role: 'learner' }),
     )
 
-    const { rerender } = render(
+    const { rerender } = renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -201,9 +285,11 @@ describe('AppAuthProvider', () => {
     // Once the user becomes signed out, the earlier sign-out action error must not leak
     mockAuth0State = { isLoading: false, isAuthenticated: false }
     rerender(
-      <AppAuthProvider env={VALID_ENV}>
-        <AuthControls />
-      </AppAuthProvider>,
+      <MemoryRouter>
+        <AppAuthProvider env={VALID_ENV}>
+          <AuthControls />
+        </AppAuthProvider>
+      </MemoryRouter>,
     )
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
@@ -214,7 +300,7 @@ describe('AppAuthProvider', () => {
     getAccessTokenSilentlyMock.mockRejectedValue(Object.assign(new Error('Login required'), { error: 'login_required' }))
     const fetchSpy = vi.spyOn(globalThis, 'fetch')
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -225,7 +311,7 @@ describe('AppAuthProvider', () => {
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(loginWithRedirectMock).toHaveBeenCalledWith()
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({ appState: { returnTo: '/' } })
   })
 
   it('offers manual Retry on transient token network error and recovers', async () => {
@@ -237,7 +323,7 @@ describe('AppAuthProvider', () => {
       jsonResponse({ id: 'u-1', email: 'learner@example.com', display_name: 'Learner', role: 'learner' }),
     )
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -257,7 +343,7 @@ describe('AppAuthProvider', () => {
       .spyOn(globalThis, 'fetch')
       .mockResolvedValue(jsonResponse({ error: { code: 'unauthorized', message: 'Authentication required.' } }, 401))
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -267,7 +353,7 @@ describe('AppAuthProvider', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1)
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-    expect(loginWithRedirectMock).toHaveBeenCalledWith()
+    expect(loginWithRedirectMock).toHaveBeenCalledWith({ appState: { returnTo: '/' } })
   })
 
   it('shows Retry on 503 without auto-retrying and recovers on manual Retry', async () => {
@@ -282,7 +368,7 @@ describe('AppAuthProvider', () => {
         jsonResponse({ id: 'u-2', email: 'admin@example.com', display_name: 'Admin', role: 'administrator' }),
       )
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -311,7 +397,7 @@ describe('AppAuthProvider', () => {
         }),
     )
 
-    const { rerender } = render(
+    const { rerender } = renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -322,9 +408,11 @@ describe('AppAuthProvider', () => {
 
     mockAuth0State = { isLoading: false, isAuthenticated: false }
     rerender(
-      <AppAuthProvider env={VALID_ENV}>
-        <AuthControls />
-      </AppAuthProvider>,
+      <MemoryRouter>
+        <AppAuthProvider env={VALID_ENV}>
+          <AuthControls />
+        </AppAuthProvider>
+      </MemoryRouter>,
     )
 
     expect(capturedSignal?.aborted).toBe(true)
@@ -340,7 +428,7 @@ describe('AppAuthProvider', () => {
   it('handles signIn and signUp provider rejections safely while keeping user signed out', async () => {
     loginWithRedirectMock.mockRejectedValue(new Error('network down'))
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,
@@ -361,7 +449,7 @@ describe('AppAuthProvider', () => {
       jsonResponse({ id: 'u-1', email: 'learner@example.com', display_name: 'Learner', role: 'learner' }),
     )
 
-    render(
+    renderWithRouter(
       <AppAuthProvider env={VALID_ENV}>
         <AuthControls />
       </AppAuthProvider>,

@@ -7,10 +7,10 @@ import { AppAuthProvider } from './auth/AuthProvider'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <AppAuthProvider>
-      <BrowserRouter>
+    <BrowserRouter>
+      <AppAuthProvider>
         <App />
-      </BrowserRouter>
-    </AppAuthProvider>
+      </AppAuthProvider>
+    </BrowserRouter>
   </StrictMode>,
 )
