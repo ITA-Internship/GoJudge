@@ -6,6 +6,7 @@ package app
 
 import (
 	"log/slog"
+	"net/http"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driven/userbridge"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/handlers"
 	"github.com/ITA-Internship/GoJudge/internal/adapters/driving/http/middleware"
+	submissionapp "github.com/ITA-Internship/GoJudge/internal/application/submission"
 	"github.com/ITA-Internship/GoJudge/internal/core/auth"
 	coreuser "github.com/ITA-Internship/GoJudge/internal/core/user"
 	"github.com/ITA-Internship/GoJudge/internal/httpserver"
@@ -27,14 +29,22 @@ func NewServer(serverCfg httpserver.Config, authCfg auth0.Config, pool *pgxpool.
 		return nil, err
 	}
 
+	submissions, err := submissionapp.NewService(postgres.NewSubmissionRepository(pool))
+	if err != nil {
+		return nil, err
+	}
+
 	srv, err := httpserver.New(serverCfg, logger)
 	if err != nil {
 		return nil, err
 	}
 	srv.AddReadinessCheck("postgres", pool.Ping)
-	srv.Router().
-		With(middleware.Authenticate(authenticator, logger)).
-		Get("/api/v1/me", handlers.MeHandler)
+
+	// Every route below needs a valid token.
+	authenticated := srv.Router().With(middleware.Authenticate(authenticator, logger))
+	authenticated.Get("/api/v1/me", handlers.MeHandler)
+	authenticated.Method(http.MethodPost, "/api/v1/problems/{problemId}/submissions",
+		handlers.NewSubmissionHandler(submissions, logger))
 
 	return srv, nil
 }

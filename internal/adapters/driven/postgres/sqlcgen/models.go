@@ -25,6 +25,18 @@ type Role struct {
 	CreatedAt   time.Time
 }
 
+type Submission struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	ProblemID  uuid.UUID
+	SourceCode string
+	State      string
+	Verdict    *string
+	Attempt    int32
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+}
+
 type User struct {
 	ID          uuid.UUID
 	AuthSubject string

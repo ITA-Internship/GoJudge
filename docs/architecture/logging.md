@@ -38,7 +38,7 @@ Example access-log line:
 | `request_id` | string | The request ID (see below). |
 | `addr` | string | Listen address, logged once at server startup. |
 | `check` | string | Name of a failed readiness check (for example `postgres`). |
-| `error` | string | Error text of a failed readiness check. Must not contain credentials. |
+| `error` | string | Error text of a failed readiness check or submission storage call. Must not contain credentials or source code. |
 | `reason_code` | string | Fixed code describing why authentication or authorization failed (never contains token or parser details). |
 | `user_id` | string | Local user ID of the caller whose request was denied (SPEC-F01 FR-17). Never the email or the identity provider subject. |
 

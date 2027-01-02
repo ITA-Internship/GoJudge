@@ -22,6 +22,8 @@ servers:
 tags:
   - name: Authentication
     description: Authenticated caller identity and profile endpoints (`F01-01`).
+  - name: Submissions
+    description: Submitting solutions (`F06`).
 
 security:
   - BearerAuth: []
@@ -82,6 +84,61 @@ paths:
           $ref: '#/components/responses/UnauthorizedError'
         '503':
           $ref: '#/components/responses/ServiceUnavailableError'
+
+  /api/v1/problems/{problemId}/submissions:
+    post:
+      operationId: createSubmission
+      summary: Submit a solution for a published problem
+      description: |
+        Stores the caller's solution as a `QUEUED` submission and returns without
+        waiting for the evaluation (`SPEC-F06`). A returned submission has not
+        been evaluated yet.
+
+        The owner is always the authenticated caller. Other body fields, such as
+        `user_id`, `state` and `verdict`, are ignored.
+      tags:
+        - Submissions
+      parameters:
+        - name: problemId
+          in: path
+          required: true
+          description: Identifier of a published problem.
+          schema:
+            type: string
+            format: uuid
+          example: 11111111-2222-4333-8444-555555555555
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubmissionRequest'
+      responses:
+        '202':
+          description: The submission is stored and waits for evaluation.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '400':
+          $ref: '#/components/responses/SubmissionValidationError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/ProblemNotFoundError'
+        '409':
+          $ref: '#/components/responses/SubmissionInProgressError'
+        '413':
+          $ref: '#/components/responses/SourceTooLargeError'
+        '500':
+          $ref: '#/components/responses/SubmissionInternalError'
+        '503':
+          $ref: '#/components/responses/SubmissionUnavailableError'
 
 components:
   securitySchemes:
@@ -169,15 +226,96 @@ components:
         role:
           $ref: '#/components/schemas/UserRole'
 
+    CreateSubmissionRequest:
+      type: object
+      required:
+        - source_code
+      properties:
+        source_code:
+          type: string
+          minLength: 1
+          maxLength: 65536
+          description: |
+            Go source code, at most 65536 bytes in UTF-8 (`CON-05` section 6.1).
+            It must not be blank or contain NUL (`U+0000`).
+          example: "package main\n\nfunc solve() {}\n"
+
+    SubmissionState:
+      type: string
+      description: Lifecycle state of a submission (`CON-01`).
+      enum:
+        - QUEUED
+        - RUNNING
+        - COMPLETED
+        - FAILED
+        - CANCELLED
+      example: QUEUED
+
+    SubmissionVerdict:
+      type: string
+      nullable: true
+      description: |
+        Evaluation verdict (`CON-01`). It is `null` until the submission is
+        `COMPLETED` or `FAILED`.
+      enum:
+        - ACCEPTED
+        - WRONG_ANSWER
+        - COMPILATION_ERROR
+        - RUNTIME_ERROR
+        - TIME_LIMIT_EXCEEDED
+        - MEMORY_LIMIT_EXCEEDED
+        - OUTPUT_LIMIT_EXCEEDED
+        - INTERNAL_ERROR
+        - null
+      example: null
+
+    Submission:
+      type: object
+      description: A stored submission. The source code is not returned.
+      additionalProperties: false
+      required:
+        - id
+        - problem_id
+        - state
+        - verdict
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: b7e2c1a0-4f8d-4c1b-9e3a-2d1f0a9b8c7d
+        problem_id:
+          type: string
+          format: uuid
+          example: 11111111-2222-4333-8444-555555555555
+        state:
+          $ref: '#/components/schemas/SubmissionState'
+        verdict:
+          $ref: '#/components/schemas/SubmissionVerdict'
+        created_at:
+          type: string
+          format: date-time
+          example: '2026-11-17T10:00:00Z'
+        updated_at:
+          type: string
+          format: date-time
+          example: '2026-11-17T10:00:00Z'
+
     ErrorCode:
       type: string
       description: |
-        Stable machine-readable error code for `F01` responses. Subsequent
+        Stable machine-readable error code for `F01` and `F06-01` responses. Subsequent
         `CON-03` extensions may add codes for additional MVP features.
       enum:
         - unauthorized
         - forbidden
         - service_unavailable
+        - validation_error
+        - not_found
+        - submission_in_progress
+        - payload_too_large
+        - internal_error
       example: unauthorized
 
     ErrorDetail:
@@ -272,6 +410,138 @@ components:
           examples:
             serviceUnavailable:
               summary: Identity keys or user database unavailable
+              value:
+                error:
+                  code: service_unavailable
+                  message: Authentication service unavailable.
+
+    SubmissionValidationError:
+      description: The problem ID, the JSON body or the source code is invalid. Nothing is stored.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            invalidProblemId:
+              summary: Problem ID is not a UUID
+              value:
+                error:
+                  code: validation_error
+                  message: Problem ID must be a UUID.
+            invalidBody:
+              summary: Malformed JSON
+              value:
+                error:
+                  code: validation_error
+                  message: Request body must be valid JSON.
+            invalidSource:
+              summary: Blank source code or NUL character
+              value:
+                error:
+                  code: validation_error
+                  message: Source code must not be blank and must be valid text without NUL characters.
+
+    ProblemNotFoundError:
+      description: The problem does not exist or is not published.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            notFound:
+              summary: Missing or draft problem
+              value:
+                error:
+                  code: not_found
+                  message: Problem not found.
+
+    SubmissionInProgressError:
+      description: The caller already has a `QUEUED` or `RUNNING` submission for this problem.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            inProgress:
+              summary: Active submission exists
+              value:
+                error:
+                  code: submission_in_progress
+                  message: A submission for this problem is already in progress.
+
+    SourceTooLargeError:
+      description: The source code is larger than 65536 bytes. Nothing is stored.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            tooLarge:
+              summary: Source code over the limit
+              value:
+                error:
+                  code: payload_too_large
+                  message: Source code must not be larger than 65536 bytes.
+
+    SubmissionInternalError:
+      description: Unexpected server error. Details are only logged.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            internalError:
+              summary: Unexpected server error
+              value:
+                error:
+                  code: internal_error
+                  message: Internal server error.
+
+    SubmissionUnavailableError:
+      description: Authentication or the submission storage is unavailable. Nothing is stored.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/XRequestId'
+        Cache-Control:
+          $ref: '#/components/headers/CacheControlNoStore'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            storageUnavailable:
+              summary: Submission storage unavailable
+              value:
+                error:
+                  code: service_unavailable
+                  message: Submission service unavailable.
+            authenticationUnavailable:
+              summary: Authentication unavailable
               value:
                 error:
                   code: service_unavailable

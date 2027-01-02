@@ -311,10 +311,10 @@ All states and verdicts match [CON-01](../../docs/contracts/CON-01.md) verbatim:
 
 | #     | Question                                                                                                                                                                                                   | Owner                         | Status |
 |-------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------|--------|
-| OQ-01 | **Duplicate active submissions (`CON-01`):** Should submitting while an earlier submission is `QUEUED` or `RUNNING` return `409 Conflict` (CON-01 default) or be queued?                                   | Pair D                        | Open   |
+| OQ-01 | **Duplicate active submissions (`CON-01`):** Should submitting while an earlier submission is `QUEUED` or `RUNNING` return `409 Conflict` (CON-01 default) or be queued? **Resolved in `CON-05` §6.1 (`C05-OQ-20`) and §6.5:** one active submission per user and problem, a second one returns `409` `submission_in_progress`. | Pair D                        | Resolved |
 | OQ-02 | **CON-02 finalisation (`#23`):** Final agreement from dependent pairs and formal approval of `CON-02` (`DEC-04` / `MA-26`). | Pair B / Mentor               | Open   |
 | OQ-03 | **Dispatch consistency (`DEC-12`):** Confirm whether `F06-02` uses a transactional outbox (`SPK-03` SC-E) or another mechanism to keep PostgreSQL writes and RabbitMQ publishes consistent.                | Engineering / Mentor          | Open   |
-| OQ-04 | **Max `source_code` byte size (`FR-04`):** Confirm the exact maximum byte limit (aligned with `F04` OQ-09) and HTTP status (`413` vs `400`).                                                               | Pair A / Pair D               | Open   |
+| OQ-04 | **Max `source_code` byte size (`FR-04`):** Confirm the exact maximum byte limit (aligned with `F04` OQ-09) and HTTP status (`413` vs `400`). **Resolved in `CON-05` §6.1 (`C05-OQ-23`):** 65536 bytes, `413` `payload_too_large`. | Pair A / Pair D               | Resolved |
 
 **Blockers:**
 
